@@ -634,8 +634,13 @@ impl Diary {
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         let (first, days) = self.week(room);
+        // Shown on the hours it was started from. The header's button starts
+        // one of no hours in particular: its card says when.
         let adding = self.draft.as_ref().filter(|draft| {
-            draft.id.is_none() && self.card.open && self.card.what == Some(Card::Draft)
+            draft.id.is_none()
+                && self.card.open
+                && self.card.what == Some(Card::Draft)
+                && !self.adding_from_button()
         });
         let adding = adding.and_then(|draft| match draft.when(cx) {
             Ok(When::Timed { start, end, .. }) => {
