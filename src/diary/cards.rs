@@ -1,0 +1,807 @@
+//! What opens over the page: an event's card, a calendar's colours, the
+//! dialogs, and the menus their choosers open.
+
+use super::draft::{Draft, Repeats};
+use super::editor::day;
+use super::page::bar;
+use super::{Card, Choice, Diary, Open};
+use crate::entries::{
+    ALERTS, ANYWHERE, Group, alert_words, kept_colour, month_day_words, often_words, repeat_words,
+    unit_words, zones,
+};
+use henday_core::{MonthDay, Often, Scope, Unit};
+use skaera::widgets::calendar::DateTime;
+use skaera::widgets::icons::icon;
+use skaera::widgets::menu::Align;
+use skaera::widgets::motion::Phase;
+use skaera::widgets::style::{ACCENT_NAMES, radius, space, text};
+use skaera::widgets::{
+    ActionRow, AlertDialog, Button, ButtonSize, CalendarColour, ColourRow, ComboRow, Dialog, Entry,
+    EventTime, Menu, MenuItem, Popover, PopoverMenu, PreferencesGroup, ResponseAppearance,
+    ShortcutsDialog, ShortcutsItem, ShortcutsSection, StatusIndicator, Style,
+};
+use skaera::{
+    AnyElement, Context, Div, Focusable, FontWeight, SharedString, Stateful, Window, div,
+    prelude::*, px,
+};
+use std::rc::Rc;
+
+/// Said of an event that isn't to be changed here.
+fn locked_words(entry: &crate::entries::Entry) -> &'static str {
+    match entry.guests.is_empty() {
+        true => "It repeats in a way of its own. Change it in iCloud.",
+        false => "Its guests would be told of a change. Change it in iCloud.",
+    }
+}
+
+impl Diary {
+    /// What to call a calendar where one's chosen: with where it is, if
+    /// another has the same name.
+    pub(super) fn calendar_name(&self, at: usize) -> SharedString {
+        let source = &self.sources[at];
+        let named = self.sources.iter().filter(|one| one.name == source.name);
+        match source.group == Group::ICloud && named.count() > 1 {
+            true => format!("{}, in iCloud", source.name).into(),
+            false => source.name.clone(),
+        }
+    }
+
+    /// The card about an event, or adding one.
+    pub(super) fn card(
+        &self,
+        style: &Style,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Popover> {
+        let what = self.card.what?;
+        let popover = Popover::new("card")
+            .anchor(self.card.from)
+            .align(Align::Center)
+            // From the button for it, it hangs under that.
+            .map(|card| match self.card.from == self.plus.get() {
+                true => card.align(Align::End),
+                false => card.beside(),
+            })
+            .open(self.card.open)
+            .width(360.)
+            .held(self.choosing.open || self.picking.open)
+            .on_close(Self::act(cx, move |diary, _, cx| {
+                diary.card.open = false;
+                if what == Card::Draft {
+                    diary.leave_draft(cx);
+                }
+            }));
+        Some(match what {
+            Card::Event(id) => popover.label("Event").children(self.details(id, style, cx)),
+            Card::Draft => popover
+                .map(|popover| match &self.draft {
+                    Some(draft) => popover
+                        .label(match draft.id {
+                            Some(_) => "Edit event",
+                            None => "New event",
+                        })
+                        .initial_focus(&draft.title.focus_handle(cx)),
+                    None => popover,
+                })
+                .children(self.writing(style, window, cx)),
+        })
+    }
+
+    /// A button filling its share of a card's foot.
+    pub(super) fn foot(
+        &self,
+        id: &'static str,
+        button: Button,
+        style: &Style,
+        cx: &Context<Self>,
+        act: impl Fn(&mut Diary, &mut Window, &mut Context<Diary>) + 'static,
+    ) -> Stateful<Div> {
+        let act = Self::act(cx, act);
+        let button = button
+            .size(ButtonSize::Small)
+            .on_click(move |_, window, cx| act(window, cx))
+            .build(style)
+            .flex_1();
+        self.ring.control(button, id.into(), radius::BUTTON, cx)
+    }
+
+    fn details(&self, id: usize, style: &Style, cx: &Context<Self>) -> Vec<AnyElement> {
+        // Gone, as its card fades.
+        let Some(entry) = self.entry(id) else {
+            return Vec::new();
+        };
+        let source = &self.sources[entry.calendar];
+        let small = |words: String| {
+            div()
+                .text_size(text::SECONDARY.px())
+                .line_height(text::SECONDARY.line_px())
+                .font_weight(FontWeight::NORMAL)
+                .text_color(style.muted)
+                .child(words)
+        };
+        let line = |name: &'static str, words: Div| {
+            div()
+                .flex()
+                .items_start()
+                .gap(px(space::M))
+                .child(
+                    div()
+                        .h(text::BODY.line_px())
+                        .flex()
+                        .items_center()
+                        .text_color(style.muted)
+                        .child(icon(name, 16.)),
+                )
+                .child(words.flex_1().min_w_0())
+                .into_any_element()
+        };
+        let clock = |at: DateTime| self.settings.clock().words(at.time());
+        let (first, last) = entry.days();
+        let when = match entry.time {
+            EventTime::AllDay { .. } if first == last => "All day".to_owned(),
+            EventTime::AllDay { .. } => format!("Until {}", day(last)),
+            EventTime::Timed { start, end } if first == last => {
+                format!("{} to {}", clock(start), clock(end))
+            }
+            EventTime::Timed { start, end } => {
+                format!("{} to {} on {}", clock(start), clock(end), day(end.date()))
+            }
+        };
+        let head = div()
+            .flex()
+            .gap(px(space::M))
+            .child(
+                // As wide as the icons under it.
+                div()
+                    .w(px(16.))
+                    .flex()
+                    .justify_center()
+                    .child(bar(source.colour, style)),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .text_size(text::TITLE_4.px())
+                            .line_height(text::TITLE_4.line_px())
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(entry.title.clone()),
+                    )
+                    .child(small(match source.group {
+                        Group::Mine => format!("{} calendar", source.name),
+                        Group::ICloud => format!("{}, in iCloud", source.name),
+                        Group::Subscribed => format!("{}, a subscribed calendar", source.name),
+                    })),
+            );
+        let mut card = vec![head.into_any_element()];
+        let times = div().child(day(first)).child(small(when));
+        card.push(line(
+            "clock",
+            times.children(entry.elsewhere(self.settings.clock()).map(small)),
+        ));
+        if let Some(repeat) = &entry.repeat {
+            let words = repeat_words(repeat, entry.one.at.date());
+            card.push(line("repeat", div().child(words)));
+        }
+        if !entry.place.is_empty() {
+            card.push(line("location", div().child(entry.place.clone())));
+        }
+        if entry.alert.is_some() {
+            card.push(line("alarm", div().child(alert_words(entry.alert))));
+        }
+        if !entry.notes.is_empty() {
+            card.push(line("notes", small(entry.notes.to_string())));
+        }
+        if let Some(guests) = self.guests(entry, style) {
+            card.push(guests.into_any_element());
+        }
+        if let Some(answers) = self.answers(id, true, style, cx) {
+            card.push(answers.into_any_element());
+        } else if source.writable && entry.locked {
+            card.push(small(locked_words(entry).into()).into_any_element());
+        }
+        if source.writable && !entry.locked {
+            let edit = Button::new("edit").label("Edit").icon("document-edit");
+            let delete = Button::new("delete")
+                .label("Delete")
+                .icon("user-trash")
+                .destructive();
+            card.push(
+                div()
+                    .flex()
+                    .gap(px(space::S))
+                    .child(
+                        self.foot("edit", edit, style, cx, move |diary, window, cx| {
+                            diary.edit(id, window, cx);
+                        }),
+                    )
+                    .child(
+                        self.foot("delete", delete, style, cx, move |diary, window, cx| {
+                            diary.ask_or_delete(id, window, cx);
+                        }),
+                    )
+                    .into_any_element(),
+            );
+        }
+        card
+    }
+
+    /// An event in full, as a phone has it: what the card says, with room.
+    fn event_sheet(
+        &self,
+        id: usize,
+        phase: Phase,
+        style: &Style,
+        close: impl Fn(&mut Window, &mut skaera::App) + 'static,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(entry) = self.entry(id) else {
+            return div().into_any_element();
+        };
+        let source = &self.sources[entry.calendar];
+        let (first, last) = entry.days();
+        let dates = match first == last {
+            true => day(first),
+            false => format!("{} to {}", day(first), day(last)),
+        };
+        let clock = |at: DateTime| self.settings.clock().words(at.time());
+        let times = match entry.time {
+            EventTime::AllDay { .. } => "All day".to_owned(),
+            EventTime::Timed { start, end } => format!("{} to {}", clock(start), clock(end)),
+        };
+        let head = div()
+            .flex()
+            .gap(px(space::M))
+            .child(bar(source.colour, style))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .text_size(text::TITLE_3.px())
+                            .line_height(text::TITLE_3.line_px())
+                            .font_weight(FontWeight::BOLD)
+                            .child(entry.title.clone()),
+                    )
+                    .child(div().pt(px(space::XS)).child(dates))
+                    .child(div().text_color(style.muted).child(times))
+                    .children(
+                        entry
+                            .elsewhere(self.settings.clock())
+                            .map(|when| div().text_color(style.muted).child(when)),
+                    ),
+            );
+        let said = |words: SharedString| div().text_color(style.muted).child(words);
+        let options = PreferencesGroup::new()
+            .row(
+                ActionRow::new("Calendar")
+                    .suffix(said(source.name.clone()))
+                    .build(style),
+            )
+            .when_some(entry.repeat.as_ref(), |options, repeat| {
+                let words = repeat_words(repeat, entry.one.at.date());
+                options.row(
+                    ActionRow::new("Repeat")
+                        .suffix(said(words.into()))
+                        .build(style),
+                )
+            })
+            .row(
+                ActionRow::new("Alert")
+                    .suffix(said(alert_words(entry.alert)))
+                    .build(style),
+            );
+        let words = |heading: &'static str, words: SharedString| {
+            PreferencesGroup::new()
+                .heading(heading)
+                .row(div().py(px(space::M)).child(words))
+                .build(style)
+        };
+        let delete = Button::new("delete")
+            .label("Delete event")
+            .icon("user-trash")
+            .destructive();
+        let content = div()
+            .flex()
+            .flex_col()
+            .gap(px(space::XL))
+            .child(head)
+            .children(self.slice(entry, style))
+            .when(!entry.place.is_empty(), |sheet| {
+                sheet.child(words("Location", entry.place.clone()))
+            })
+            .child(options.build(style))
+            .when_some(self.guests(entry, style), |sheet, guests| {
+                sheet.child(guests)
+            })
+            .map(|sheet| match self.answers(id, true, style, cx) {
+                Some(answers) => sheet.child(answers),
+                None if source.writable && entry.locked => {
+                    let words = locked_words(entry);
+                    sheet.child(div().text_color(style.muted).child(words))
+                }
+                None => sheet,
+            })
+            .when(!entry.notes.is_empty(), |sheet| {
+                sheet.child(words("Notes", entry.notes.clone()))
+            })
+            .when(source.writable && !entry.locked, |sheet| {
+                sheet.child(div().flex().child(self.foot(
+                    "delete",
+                    delete,
+                    style,
+                    cx,
+                    move |diary, window, cx| diary.ask_or_delete(id, window, cx),
+                )))
+            });
+        Dialog::new("event-sheet")
+            .title("Event")
+            .cancel("Close")
+            .when(source.writable && !entry.locked, |sheet| {
+                sheet
+                    .action("edit", "Edit", ResponseAppearance::Default)
+                    .on_action(Self::act(cx, move |diary, window, cx| {
+                        diary.edit(id, window, cx)
+                    }))
+            })
+            .focus_ring(&self.ring)
+            .phase(phase)
+            .on_close(close)
+            .child(content)
+            .into_any_element()
+    }
+
+    /// The part of its day an event has, an hour either side of it: not for
+    /// one so long there'd be nothing round it to see.
+    fn slice(&self, entry: &crate::entries::Entry, style: &Style) -> Option<Div> {
+        const HOUR: f32 = 32.;
+        let EventTime::Timed { start, end } = entry.time else {
+            return None;
+        };
+        let past = |time: DateTime| f32::from(time.hour()) + f32::from(time.minute()) / 60.;
+        let (from, to) = (past(start), past(end));
+        if start.date() != end.date() || to - from > 4. {
+            return None;
+        }
+        let source = &self.sources[entry.calendar];
+        let first = from.ceil() as i32 - 1;
+        let last = to.floor() as i32 + 1;
+        let above = f32::from(text::CAPTION.line_px()) / 2.;
+        let hours = (first.max(0)..=last.min(24)).map(|hour| {
+            div()
+                .absolute()
+                .top(px((hour - first) as f32 * HOUR))
+                .left_0()
+                .right_0()
+                .flex()
+                .items_center()
+                .gap(px(space::S))
+                .child(
+                    div()
+                        .w(px(44. * text::scale()))
+                        .text_right()
+                        .text_size(text::CAPTION.px())
+                        .line_height(text::CAPTION.line_px())
+                        .text_color(style.muted)
+                        .child(format!("{:02}:00", hour % 24)),
+                )
+                .child(div().flex_1().h(px(1.)).bg(style.divider))
+        });
+        let block = div()
+            .absolute()
+            .top(px((from - first as f32) * HOUR + above + 1.))
+            .h(px((to - from) * HOUR - 1.))
+            .left(px(44. * text::scale() + space::M))
+            .right_0()
+            .px(px(space::S))
+            .rounded(px(radius::CONTROL))
+            .overflow_hidden()
+            .bg(source.colour.colour(style).opacity(0.35))
+            .flex()
+            .items_center()
+            .text_size(text::CAPTION.px())
+            .line_height(text::CAPTION.line_px())
+            .child(div().text_fade().child(entry.title.clone()));
+        Some(
+            div()
+                .p(px(space::M))
+                .rounded(px(radius::ROW))
+                .bg(style.sidebar)
+                .child(
+                    div()
+                        .relative()
+                        .h(px((last - first) as f32 * HOUR + above * 2.))
+                        .children(hours)
+                        .child(block),
+                ),
+        )
+    }
+
+    /// What's wrong with what's typed.
+    pub(super) fn wrong(&self, words: impl Into<SharedString>, style: &Style) -> Stateful<Div> {
+        let words = words.into();
+        div()
+            .id("wrong")
+            .role(skaera::Role::Alert)
+            .aria_label(words.clone())
+            .text_size(text::SECONDARY.px())
+            .text_color(style.error)
+            .child(words)
+    }
+
+    /// The colours, called `title`, and what choosing one does.
+    pub(super) fn colours(
+        &self,
+        title: SharedString,
+        style: &Style,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        choose: impl Fn(&mut Diary, CalendarColour) + 'static,
+    ) -> AnyElement {
+        let palette = style.clone();
+        let row = ACCENT_NAMES.iter().enumerate().fold(
+            ColourRow::new("colour", title, self.colour),
+            |row, (accent, name)| row.swatch(*name, CalendarColour::Accent(accent).colour(style)),
+        );
+        row.stacked(true)
+            .custom_open(self.mixing)
+            .focus_ring(&self.ring)
+            .on_custom(Self::on(cx, |diary, &open| diary.mixing = open))
+            .on_change(Self::on(cx, move |diary, &colour| {
+                diary.colour = colour;
+                choose(diary, CalendarColour::of(colour, &palette));
+            }))
+            .build(style, window, cx)
+            .into_any_element()
+    }
+
+    pub(super) fn colour_card(
+        &self,
+        at: usize,
+        style: &Style,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let own = self.can_name(at);
+        let title = match own {
+            true => "Colour".into(),
+            false => self.sources[at].name.clone(),
+        };
+        let row = self.colours(title, style, window, cx, move |diary, colour| {
+            let colour = kept_colour(colour);
+            if diary.book.calendars[at].colour != colour {
+                diary.book.calendars[at].colour = colour;
+                diary.calendars_changed();
+            }
+        });
+        // The card has room round it already, and the row more of its own.
+        let row = div().mt(px(-space::L)).mb(px(-space::M)).child(row);
+        let export = Button::new("export-calendar").label("Export");
+        let export = self.foot(
+            "export-calendar",
+            export,
+            style,
+            cx,
+            move |diary, window, cx| {
+                diary.close_colours();
+                diary.export(at, window, cx);
+            },
+        );
+        if !own {
+            return div()
+                .flex()
+                .flex_col()
+                .gap(px(space::L))
+                .child(row)
+                .child(div().flex().child(export))
+                .into_any_element();
+        }
+        let name = Entry::new("rename", self.naming.clone())
+            .focus_ring(&self.ring)
+            .build(style, cx);
+        let delete = Button::new("delete-calendar")
+            .label("Delete calendar")
+            .destructive();
+        let delete = self.foot("delete-calendar", delete, style, cx, move |diary, _, _| {
+            diary.ask_to_delete(at);
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(space::L))
+            .child(name)
+            .child(row)
+            .child(div().flex().gap(px(space::S)).child(export).child(delete))
+            .into_any_element()
+    }
+
+    pub(super) fn dialog(
+        &self,
+        open: Open,
+        phase: Phase,
+        style: &Style,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let close = Self::act(cx, |diary, window, _| diary.close_dialog(window));
+        match open {
+            Open::Draft => self.writing_sheet(phase, style, window, cx),
+            Open::Scope => AlertDialog::new("scope", "Change just this event?")
+                .body("It’s one of a series. The ones before it stay as they are.")
+                .response("this", "This event", ResponseAppearance::Default)
+                .response("later", "This and later", ResponseAppearance::Default)
+                .response("cancel", "Cancel", ResponseAppearance::Default)
+                .default_response("this")
+                .close_response("cancel")
+                .focus_ring(&self.ring)
+                .phase(phase)
+                .on_response({
+                    let diary = cx.entity().downgrade();
+                    move |response, window, cx| {
+                        let _ = diary.update(cx, |diary, cx| {
+                            match response.as_ref() {
+                                "this" => diary.save_as(Scope::This, window, cx),
+                                "later" => diary.save_as(Scope::Later, window, cx),
+                                _ => diary.write_on(window),
+                            }
+                            cx.notify();
+                        });
+                    }
+                })
+                // Back to it, with all that was typed.
+                .on_close(Self::act(cx, |diary, window, _| diary.write_on(window)))
+                .into_any_element(),
+            Open::Delete(id) => {
+                let entry = self.entry(id);
+                let title = entry.map(|entry| entry.title.clone()).unwrap_or_default();
+                let diary = cx.entity().downgrade();
+                AlertDialog::new("delete-event", format!("Delete “{title}”?"))
+                    .body("It’s one of a series.")
+                    .response("this", "This event", ResponseAppearance::Destructive)
+                    .response("later", "This and later", ResponseAppearance::Destructive)
+                    .response("cancel", "Cancel", ResponseAppearance::Default)
+                    .close_response("cancel")
+                    .focus_ring(&self.ring)
+                    .phase(phase)
+                    .on_response(move |response, window, cx| {
+                        let _ = diary.update(cx, |diary, cx| {
+                            match response.as_ref() {
+                                "this" => diary.delete(id, Scope::This, cx),
+                                "later" => diary.delete(id, Scope::Later, cx),
+                                _ => {}
+                            }
+                            diary.close_dialog(window);
+                            cx.notify();
+                        });
+                    })
+                    .on_close(close)
+                    .into_any_element()
+            }
+            Open::Event(id) => self.event_sheet(id, phase, style, close, cx),
+            Open::Invitations => self.invitations_dialog(phase, style, close, cx),
+            Open::Import => self.import_dialog(phase, style, close, cx),
+            Open::Calendars => Dialog::new("calendars-sheet")
+                .title("Calendars")
+                .focus_ring(&self.ring)
+                .phase(phase)
+                .on_close(close)
+                .child(self.calendars(style, window, cx))
+                .child({
+                    let (words, colour) = self.status(style);
+                    div().pt(px(space::XL)).px(px(space::M)).child(
+                        StatusIndicator::new("sheet-status", words)
+                            .colour(colour)
+                            .muted(true)
+                            .build(style),
+                    )
+                })
+                .into_any_element(),
+            Open::NewCalendar
+            | Open::DeleteCalendar
+            | Open::Settings
+            | Open::SignIn
+            | Open::Disconnect => self.calendar_dialog(open, phase, style, close, window, cx),
+            Open::Shortcuts => {
+                let going = ShortcutsSection::new("Getting about")
+                    .item(ShortcutsItem::new("Month", "ctrl-1"))
+                    .item(ShortcutsItem::new("Week", "ctrl-2"))
+                    .item(ShortcutsItem::new("Agenda", "ctrl-3"))
+                    .item(ShortcutsItem::new("Today", "ctrl-t"))
+                    .item(ShortcutsItem::new("Month or week before", "pageup"))
+                    .item(ShortcutsItem::new("Month or week after", "pagedown"))
+                    .item(ShortcutsItem::new("Search", "ctrl-f"))
+                    .item(ShortcutsItem::new("Sidebar", "f9"))
+                    .item(ShortcutsItem::new("Settings", "ctrl-,"))
+                    .item(ShortcutsItem::new("Close window", "ctrl-w"))
+                    .item(ShortcutsItem::new("Quit", "ctrl-q"));
+                let events = ShortcutsSection::new("Events")
+                    .item(ShortcutsItem::new("Add an event", "ctrl-n"))
+                    .item(ShortcutsItem::new("Open an event", "enter"))
+                    .item(ShortcutsItem::new("Undo deleting or declining", "ctrl-z"));
+                ShortcutsDialog::new("shortcuts")
+                    .sections([going, events])
+                    .focus_ring(&self.ring)
+                    .phase(phase)
+                    .on_close(close)
+                    .into_any_element()
+            }
+        }
+    }
+
+    pub(super) fn combo(
+        &self,
+        choice: Choice,
+        title: &'static str,
+        value: impl Into<SharedString>,
+        style: &Style,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        ComboRow::new(format!("choose-{title}"), title, value)
+            .open(self.choosing.open && self.choosing.what == Some(choice))
+            .on_open(Self::on(cx, move |diary, &from| {
+                diary.choosing.show(choice, from);
+            }))
+            .build(style)
+    }
+
+    /// The menu a chooser opened.
+    pub(super) fn menu(&self, window: &Window, cx: &Context<Self>) -> Option<PopoverMenu> {
+        let choice = self.choosing.what?;
+        if let Choice::Setting(setting) = choice {
+            return Some(self.choices(self.setting_menu(setting, cx), window, cx));
+        }
+        if let (Choice::Into, Some(file)) = (choice, &self.importing) {
+            let own = self.sources.iter().enumerate();
+            let own = own.filter(|(_, source)| source.takes_events());
+            let own = own.map(|(at, _)| {
+                let name = self.calendar_name(at);
+                MenuItem::radio(format!("choice-{at}"), name, file.into == at).on_activate(
+                    Self::act(cx, move |diary, _, _| {
+                        if let Some(file) = &mut diary.importing {
+                            file.into = at;
+                        }
+                    }),
+                )
+            });
+            return Some(self.choices(("Calendar", own.collect()), window, cx));
+        }
+        let draft = self.draft.as_ref()?;
+        // A choice, and what choosing it does to the draft.
+        let item = |name: SharedString, on: bool, choose: Rc<dyn Fn(&mut Draft)>| {
+            MenuItem::radio(format!("choice-{name}"), name, on).on_activate(Self::act(
+                cx,
+                move |diary, _, _| {
+                    diary.refused = None;
+                    if let Some(draft) = &mut diary.draft {
+                        choose(draft);
+                    }
+                },
+            ))
+        };
+        let menu: (&str, Vec<MenuItem>) = match choice {
+            Choice::Setting(_) | Choice::Into => return None,
+            Choice::Unit | Choice::MonthDay => {
+                let Repeats::Custom(custom) = &draft.repeats else {
+                    return None;
+                };
+                if choice == Choice::Unit {
+                    let units = Unit::ALL.into_iter().map(|unit| {
+                        let words = unit_words(unit, custom.every).into();
+                        let choose = Rc::new(move |draft: &mut Draft| {
+                            if let Repeats::Custom(custom) = &mut draft.repeats {
+                                custom.unit = unit;
+                                draft.came = None;
+                            }
+                        });
+                        item(words, custom.unit == unit, choose)
+                    });
+                    ("Repeat by", units.collect())
+                } else {
+                    let days = MonthDay::of(draft.first).into_iter().map(|on| {
+                        let choose = Rc::new(move |draft: &mut Draft| {
+                            if let Repeats::Custom(custom) = &mut draft.repeats {
+                                custom.on = on;
+                                draft.came = None;
+                            }
+                        });
+                        let words = month_day_words(on, draft.first).into();
+                        item(words, custom.on == on, choose)
+                    });
+                    ("On", days.collect())
+                }
+            }
+            Choice::Calendar => {
+                let own = self
+                    .sources
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, source)| source.takes_events());
+                let own = own.map(|(at, _)| {
+                    let choose = Rc::new(move |draft: &mut Draft| draft.calendar = at);
+                    item(self.calendar_name(at), draft.calendar == at, choose)
+                });
+                ("Calendar", own.collect())
+            }
+            Choice::Alert => {
+                let mut alerts = ALERTS.to_vec();
+                if !alerts.contains(&draft.alert) {
+                    alerts.push(draft.alert);
+                }
+                let alerts = alerts.into_iter().map(|alert| {
+                    let choose = Rc::new(move |draft: &mut Draft| draft.alert = alert);
+                    item(alert_words(alert), draft.alert == alert, choose)
+                });
+                ("Alert", alerts.collect())
+            }
+            Choice::Repeat => {
+                let mut choices = vec![Repeats::Never];
+                choices.extend(Often::ALL.map(Repeats::Plain));
+                // The rule it came with stays a choice once it's left.
+                let came = draft.id.and_then(|id| self.entry(id)?.repeat.clone());
+                choices.extend(
+                    came.filter(|repeat| {
+                        repeat.plain().is_none() && repeat.as_custom(draft.first).is_none()
+                    })
+                    .map(Repeats::Own),
+                );
+                choices.push(Repeats::Custom(draft.custom(self.starts())));
+                let choices = choices.into_iter().map(|repeats| {
+                    let name = match &repeats {
+                        Repeats::Never => "Never".into(),
+                        Repeats::Plain(often) => often_words(*often).into(),
+                        Repeats::Custom(_) => "Custom".into(),
+                        Repeats::Own(repeat) => repeat_words(repeat, draft.first).into(),
+                    };
+                    let on = match (&draft.repeats, &repeats) {
+                        (Repeats::Custom(_), Repeats::Custom(_)) => true,
+                        (now, one) => now == one,
+                    };
+                    let choose = Rc::new(move |draft: &mut Draft| {
+                        if draft.repeats != repeats {
+                            draft.repeats = repeats.clone();
+                            draft.came = None;
+                        }
+                    });
+                    item(name, on, choose)
+                });
+                ("Repeat", choices.collect())
+            }
+            Choice::Zone => {
+                let came = draft.id.and_then(|id| self.entry(id));
+                let came = came.and_then(|entry| match &entry.one.details.when {
+                    henday_core::When::Timed { zone, .. } => Some(zone.clone()),
+                    _ => None,
+                });
+                let others = [self.zone_here(), draft.zone.clone(), came.clone().flatten()];
+                let zones = zones(&others, draft.first.at(12, 0, 0, 0));
+                let zones = zones.into_iter().map(|(name, words)| (Some(name), words));
+                let anywhere = draft.zone.is_none() || came == Some(None);
+                let anywhere = anywhere.then(|| (None, ANYWHERE.into()));
+                let zones = anywhere.into_iter().chain(zones).map(|(zone, words)| {
+                    let on = draft.zone == zone;
+                    let choose = Rc::new(move |draft: &mut Draft| draft.zone = zone.clone());
+                    item(words, on, choose)
+                });
+                ("Time zone", zones.collect())
+            }
+        };
+        Some(self.choices(menu, window, cx))
+    }
+
+    fn choices(
+        &self,
+        (label, items): (&'static str, Vec<MenuItem>),
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> PopoverMenu {
+        PopoverMenu::new("choices", Menu::new().items(items))
+            .label(label)
+            .anchor(self.choosing.from)
+            .open(self.choosing.open)
+            .keyboard(window.focus_visible())
+            .on_close(Self::act(cx, |diary, _, _| diary.choosing.open = false))
+    }
+}

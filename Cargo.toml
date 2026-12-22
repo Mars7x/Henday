@@ -1,0 +1,67 @@
+[workspace]
+members = [".", "crates/henday-core", "crates/henday-icloud"]
+default-members = [".", "crates/henday-core", "crates/henday-icloud"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+# Dates, times and time zones, the zones read from the system's database.
+jiff = { version = "1", default-features = false, features = ["std", "serde", "tz-system", "tzdb-zoneinfo"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+
+[package]
+name = "henday"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+henday-core = { path = "crates/henday-core" }
+henday-icloud = { path = "crates/henday-icloud" }
+# Skaera, the UI toolkit, checked out beside this.
+skaera = { path = "../skaera/crates/skaera" }
+jiff.workspace = true
+async-channel = "2"
+dirs = "5"
+env_logger = "0.11"
+log = "0.4"
+# Passwords, in the desktop's keyring, with the same D-Bus runtime.
+oo7 = { version = "0.7.3", default-features = false, features = ["async-std", "native_crypto"] }
+futures-lite = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+# Notifications, through the desktop portal; what Skaera itself uses.
+ashpd = { version = "0.11", default-features = false, features = ["async-std"] }
+
+[dev-dependencies]
+skaera = { path = "../skaera/crates/skaera", features = ["test-support"] }
+tempfile = "3"
+
+# Optimised across crates, the lighter way: as one program ("fat") it needs
+# more than 4 GB of memory to build.
+[profile.release]
+lto = "thin"
+
+# Dependencies are optimised in debug builds too, so a debug window starts
+# and scrolls as it should.
+[profile.dev.package."*"]
+opt-level = 2

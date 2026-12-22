@@ -1,0 +1,27 @@
+[package]
+name = "henday-icloud"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+henday-core = { path = "../henday-core" }
+jiff.workspace = true
+base64 = "0.22"
+# Reads iCalendar.
+calcard = "0.3.14"
+http = "1"
+# Writes CalDAV requests and reads the answers; sending them is `ureq`'s.
+libdav = "0.12"
+log = "0.4"
+roxmltree = "0.21"
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+# HTTP and TLS in Rust, blocking: it has a thread of its own.
+ureq = "3.5"
+zeroize = "1"

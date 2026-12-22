@@ -1,0 +1,1035 @@
+//! What the window looks like: the sidebar, the header, the three views and
+//! the foot.
+
+use super::settings::Page;
+use super::{Card, Diary, Kept, Open, Room, VIEWS, View, plus};
+use crate::entries::{Entry, Group, agenda};
+use henday_core::When;
+use skaera::widgets::calendar::{Date, DateTime};
+use skaera::widgets::dialog::content_palette;
+use skaera::widgets::icons::icon;
+use skaera::widgets::menu::Align;
+use skaera::widgets::motion;
+use skaera::widgets::navigation::{breakpoints, page_title};
+use skaera::widgets::style::{radius, space, text};
+use skaera::widgets::toast::ToastAction;
+use skaera::widgets::{
+    ActionRow, Banner, BannerKind, Button, ButtonSize, Calendar, CalendarColour, CalendarCursor,
+    CalendarEvent, CalendarSlot, CheckButton, EventTime, HeaderBar, Menu, MenuButton, MenuItem,
+    MonthView, NavigationPage, OverlaySplitView, Pager, Popover, PreferencesGroup, ScrolledWindow,
+    SearchBar, SearchEntry, StatusIndicator, StatusPage, Style, ToastOverlay, ViewSwitcher,
+    ViewSwitcherItem, WeekView, window,
+};
+use skaera::{
+    AnyElement, Bounds, Context, Div, ElementId, FontWeight, Hsla, Kept as Recorded, Pixels,
+    SharedString, Stateful, Window, canvas, div, kept, prelude::*, px, rgb,
+};
+use std::cell::Cell;
+use std::rc::Rc;
+
+/// `element`, keeping where it's drawn in `bounds`.
+pub(super) fn noted(element: Stateful<Div>, bounds: &Rc<Cell<Bounds<Pixels>>>) -> Stateful<Div> {
+    let bounds = bounds.clone();
+    element.relative().child(
+        canvas(move |drawn, _, _| bounds.set(drawn), |_, _, _, _| {})
+            .absolute()
+            .inset_0(),
+    )
+}
+
+/// A bar in a calendar's `colour`, as tall as what it's beside.
+pub(super) fn bar(colour: CalendarColour, style: &Style) -> Div {
+    div()
+        .flex_none()
+        .w(px(4.))
+        .rounded_full()
+        .bg(colour.colour(style))
+}
+
+/// "Monday 21 December", with "Today" or "Tomorrow" where it is.
+fn day_title(date: Date, today: Date) -> String {
+    let day = date.strftime("%A %-d %B");
+    match date {
+        _ if date == today => format!("Today, {day}"),
+        _ if date == plus(today, 1) => format!("Tomorrow, {day}"),
+        _ => day.to_string(),
+    }
+}
+
+impl Diary {
+    /// A part of the window that `key` says all about, but for the style: not
+    /// made again while things only move.
+    fn still<K: PartialEq + 'static>(
+        id: &'static str,
+        key: K,
+        style: &Style,
+        cx: &Context<Self>,
+        build: impl FnOnce(&Diary, &Style, &mut Window, &mut Context<Diary>) -> AnyElement + 'static,
+    ) -> Recorded<(K, Style, f32)> {
+        let diary = cx.entity();
+        kept(
+            id,
+            (key, style.clone(), text::scale()),
+            move |window, cx| {
+                diary.update(cx, |diary, cx| {
+                    let style = cx.global::<Style>().clone();
+                    build(diary, &style, window, cx)
+                })
+            },
+        )
+    }
+
+    /// An icon alone in a header.
+    fn icon_button(
+        &self,
+        id: &'static str,
+        icon: &'static str,
+        label: &'static str,
+        style: &Style,
+        cx: &Context<Self>,
+        act: impl Fn(&mut Diary, &mut Window, &mut Context<Diary>) + 'static,
+    ) -> Stateful<Div> {
+        let act = Self::act(cx, act);
+        let button = Button::new(id)
+            .flat()
+            .size(ButtonSize::Icon)
+            .icon(icon)
+            .label(label)
+            .tooltip(label)
+            .on_click(move |_, window, cx| act(window, cx))
+            .build(style);
+        self.ring.control(button, id.into(), radius::BUTTON, cx)
+    }
+
+    /// Back or on by what's shown.
+    fn step_button(&self, by: i32, style: &Style, cx: &Context<Self>) -> Stateful<Div> {
+        let week = self.view == View::Week;
+        let (id, icon, label) = match (by < 0, week) {
+            (true, true) => ("previous", "go-previous", "Previous week"),
+            (true, false) => ("previous", "go-previous", "Previous month"),
+            (false, true) => ("next", "go-next", "Next week"),
+            (false, false) => ("next", "go-next", "Next month"),
+        };
+        self.icon_button(id, icon, label, style, cx, move |diary, _, _| {
+            diary.step(by)
+        })
+    }
+
+    /// A day in the month being shown.
+    pub(super) fn month_shown(&self) -> Date {
+        match self.view {
+            View::Month => MonthView::month_from(self.top, self.starts()),
+            View::Week => self.from,
+            View::Agenda => self.cursor.date,
+        }
+    }
+
+    /// What's shown: "December 2026", "21 to 27 December 2026".
+    fn title(&self, room: Room) -> String {
+        if self.view != View::Week || room == Room::Phone {
+            return self.month_shown().strftime("%B %Y").to_string();
+        }
+        let (first, days) = self.week(room);
+        let last = plus(first, days as i32 - 1);
+        let from = match (first.year() == last.year(), first.month() == last.month()) {
+            (true, true) => "%-d",
+            (true, false) => "%-d %B",
+            (false, _) => "%-d %B %Y",
+        };
+        format!("{} to {}", first.strftime(from), last.strftime("%-d %B %Y"))
+    }
+
+    fn header(
+        &self,
+        room: Room,
+        style: &Style,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> HeaderBar {
+        let search = self.icon_button("find", "system-search", "Search", style, cx, Self::find);
+        // Where there's a calendar that could be added to.
+        let add = self.can_set().then(|| {
+            let act = Self::act(cx, Self::add_one);
+            let button = Button::new("add")
+                .flat()
+                .size(ButtonSize::Icon)
+                .icon("list-add")
+                .label("Add an event")
+                .tooltip("Add an event")
+                .chosen(self.adding_from_button())
+                .on_click(move |_, window, cx| act(window, cx))
+                .build(style);
+            let button = self.ring.control(button, "add".into(), radius::BUTTON, cx);
+            noted(button, &self.plus)
+        });
+        let header = HeaderBar::new("header").gap(px(space::S));
+        if room == Room::Phone {
+            // The month is said under it, large.
+            // The calendars are where a wider window has its sidebar.
+            let calendars = |diary: &mut Diary, _: &mut Window, _: &mut Context<Diary>| {
+                diary.show_dialog(Open::Calendars);
+            };
+            // They're behind it, so it's marked while any invitation waits.
+            let label = match self.waiting.is_empty() {
+                true => "Calendars",
+                false => "Calendars, with invitations to answer",
+            };
+            let button = self.icon_button("calendars", "calendars", label, style, cx, calendars);
+            let marked = div()
+                .relative()
+                .child(button)
+                .when(!self.waiting.is_empty(), |button| {
+                    let mark = div().size(px(8.)).rounded_full().bg(style.accent);
+                    button.child(mark.absolute().top(px(5.)).right(px(5.)))
+                });
+            return header
+                .start_buttons(true)
+                .start(marked)
+                .title(div())
+                .end(search)
+                .when_some(add, HeaderBar::end)
+                .end(self.main_menu(style, window, cx));
+        }
+        let out = self.flap_out(room);
+        let label = if out { "Hide sidebar" } else { "Show sidebar" };
+        let flap = move |diary: &mut Diary, _: &mut Window, _: &mut Context<Diary>| {
+            diary.flap = Some(!out);
+        };
+        header
+            .start_buttons(!out)
+            .start(self.icon_button("sidebar", "sidebar-show", label, style, cx, flap))
+            .title(page_title("title", self.title(room), style))
+            .end(search)
+            .when_some(add, HeaderBar::end)
+    }
+
+    fn adding_from_button(&self) -> bool {
+        self.card.open && self.card.what == Some(Card::Draft) && self.card.from == self.plus.get()
+    }
+
+    /// Along the foot: today, with the way back and on beside it, and the
+    /// views. A phone's arrows are over its days.
+    fn view_bar(&self, room: Room, style: &Style, cx: &Context<Self>) -> Stateful<Div> {
+        let phone = room == Room::Phone;
+        let today = Button::new("today")
+            .flat()
+            .label("Today")
+            .on_click(Self::on(cx, |diary, _| diary.go_to(diary.today())))
+            .build(style);
+        let today = self.ring.control(today, "today".into(), radius::BUTTON, cx);
+        let shown = self.view;
+        let views = VIEWS.iter().fold(
+            ViewSwitcher::new("views").label("View"),
+            |views, &(view, name, icon)| {
+                // Two days of a week, on a phone.
+                let name = if phone && view == View::Week {
+                    "Days"
+                } else {
+                    name
+                };
+                let item = ViewSwitcherItem::new(format!("view-{name}"), name);
+                views.item(if phone { item } else { item.icon(icon) })
+            },
+        );
+        let views = views
+            .active(VIEWS.iter().position(|view| view.0 == shown).unwrap_or(0))
+            .on_activate(Self::on(cx, |diary, &at: &usize| {
+                diary.show_view(VIEWS[at].0)
+            }))
+            .build_with(style, |at, tab| {
+                self.ring
+                    .control(tab, ("view", at).into(), radius::BUTTON, cx)
+            });
+        div()
+            .id("foot-section")
+            .flex_none()
+            .w_full()
+            .px(px(space::S))
+            .py(px(space::S))
+            .border_t_1()
+            .border_color(style.divider)
+            .flex()
+            .items_center()
+            .gap(px(space::XS))
+            .when(!phone, |foot| foot.child(self.step_button(-1, style, cx)))
+            .child(today)
+            .when(!phone, |foot| foot.child(self.step_button(1, style, cx)))
+            .child(div().flex_1())
+            .child(views)
+            .focus_section()
+    }
+
+    fn main_menu(
+        &self,
+        style: &Style,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let settings = MenuItem::new("menu-settings", "Settings")
+            .shortcut("ctrl-,")
+            .on_activate(Self::act(cx, |diary, _, _| {
+                diary.show_settings(Page::General)
+            }));
+        let import = MenuItem::new("menu-import", "Import a file")
+            .on_activate(Self::act(cx, Self::choose_file));
+        let import = (self.can_set() && self.new_in().is_some()).then_some(import);
+        let shortcuts = MenuItem::new("menu-shortcuts", "Keyboard shortcuts")
+            .shortcut("ctrl-?")
+            .on_activate(Self::act(cx, |diary, _, _| {
+                diary.show_dialog(Open::Shortcuts)
+            }));
+        let menu = Menu::new()
+            .items(import)
+            .items(self.can_set().then_some(settings))
+            .item(shortcuts);
+        MenuButton::new("main-menu")
+            .icon("open-menu")
+            .label("Main menu")
+            .menu(menu)
+            .focus_ring(&self.ring)
+            .build(style, window, cx)
+    }
+
+    /// The calendars, under headings for where they are.
+    pub(super) fn calendars(
+        &self,
+        style: &Style,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let mut list = div()
+            .flex()
+            .flex_col()
+            .children(self.invitations_row(style, cx));
+        for group in Group::ALL {
+            if self.settings.hides(group) {
+                continue;
+            }
+            let words = group.words();
+            let does = match group {
+                Group::Mine => Some(self.icon_button(
+                    "new-calendar",
+                    "list-add",
+                    "New calendar",
+                    style,
+                    cx,
+                    |diary, _, cx| diary.new_calendar(Group::Mine, cx),
+                )),
+                Group::ICloud if self.can_change_online() => Some(self.icon_button(
+                    "new-icloud-calendar",
+                    "list-add",
+                    "New iCloud calendar",
+                    style,
+                    cx,
+                    |diary, _, cx| diary.new_calendar(Group::ICloud, cx),
+                )),
+                _ => None,
+            };
+            let within: Vec<_> = (0..self.sources.len())
+                .filter(|&at| self.sources[at].group == group)
+                .collect();
+            if within.is_empty() && does.is_none() {
+                continue;
+            }
+            list = list.child(
+                div()
+                    .pt(px(space::L))
+                    .pl(px(space::M))
+                    .min_h(px(36. + space::L))
+                    .flex()
+                    .items_center()
+                    .child(
+                        div()
+                            .id(words)
+                            .role(skaera::Role::Heading)
+                            .aria_label(words)
+                            .flex_1()
+                            .font_weight(FontWeight::BOLD)
+                            .child(words),
+                    )
+                    .children(does),
+            );
+            for at in within {
+                list = list.child(self.source(at, style, window, cx));
+            }
+        }
+        list
+    }
+
+    /// The small month, over the calendars.
+    fn side(&self, style: &Style, window: &mut Window, cx: &mut Context<Self>) -> NavigationPage {
+        // The same while the events move beside it, or it slides itself.
+        let shown = (
+            (
+                self.cursor.date,
+                self.browsing,
+                self.month_shown().first_of_month(),
+            ),
+            (self.view, self.today(), self.colouring),
+            (
+                self.sources.clone(),
+                self.settings.clone(),
+                self.status(style),
+                self.mixing,
+                (self.waiting.len(), self.can_change_online()),
+            ),
+        );
+        let content = Self::still("side", shown, style, cx, |diary, style, window, cx| {
+            diary.side_content(style, window, cx).into_any_element()
+        });
+        NavigationPage::new("calendars", "Henday")
+            .end(self.main_menu(style, window, cx))
+            .content(content.live_under_pointer().size_full())
+    }
+
+    fn side_content(
+        &self,
+        style: &Style,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let (words, colour) = self.status(style);
+        let date = self.cursor.date;
+        // The month scrolled to, unless it's the chosen day's.
+        let scrolled = self.month_shown().first_of_month();
+        let beside = match self.view {
+            View::Month if scrolled != date.first_of_month() => scrolled,
+            _ => date,
+        };
+        let month = Calendar::new("small-month", self.browsing.unwrap_or(beside))
+            .week_starts(self.starts())
+            .today(self.today())
+            .selected(Some(date))
+            .when(self.view == View::Week, |month| {
+                month.showing(WeekView::start(date, self.starts()), 7)
+            })
+            .year_arrows(true)
+            .day_size(28.)
+            .focus(&self.days)
+            .focus_ring(&self.ring)
+            // Looking through the months leaves the events where they are.
+            .on_cursor(Self::on(cx, |diary, &date| diary.browsing = Some(date)))
+            .on_select(Self::on(cx, |diary, &date| diary.go_to(date)))
+            .build(style, window, cx);
+        let content = div()
+            .px(px(space::M))
+            .pb(px(space::M))
+            .flex()
+            .flex_col()
+            .child(month)
+            .child(self.calendars(style, window, cx));
+        div()
+            .id("sidebar-section")
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(
+                div().flex_1().min_h_0().child(
+                    ScrolledWindow::new("sidebar-scroll", &self.side_scroll, &self.side_bar)
+                        .child(content)
+                        .build(style)
+                        .size_full(),
+                ),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .px(px(space::M * 2.))
+                    .py(px(space::L))
+                    .child(
+                        StatusIndicator::new("status", words)
+                            .colour(colour)
+                            .muted(true)
+                            .build(style),
+                    ),
+            )
+            .focus_section()
+    }
+
+    /// How the calendars are doing, at the foot of the sidebar: what's
+    /// wrong here before how it is online.
+    pub(super) fn status(&self, style: &Style) -> (String, Hsla) {
+        let (words, wrong) = match self.kept {
+            Kept::Sample => ("Sample events, not saved".into(), false),
+            Kept::Opening => ("Opening".into(), false),
+            Kept::Unsaved => ("Couldn’t save, trying again".into(), true),
+            Kept::Failed(_) => ("Not available".into(), true),
+            Kept::Saved => self
+                .online_words()
+                .unwrap_or(("Saved on this computer".into(), false)),
+        };
+        (words, if wrong { style.error } else { style.muted })
+    }
+
+    /// A calendar: whether it's shown, and at its end what opens its colour.
+    fn source(&self, at: usize, style: &Style, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let source = &self.sources[at];
+        let raised = content_palette(style);
+        let open = self.colouring == Some(at);
+        let colour = Popover::new(format!("colour-card-{at}"))
+            .label(source.name.clone())
+            .width(320.);
+        let colour = match open {
+            true => colour.child(self.colour_card(at, &raised, window, cx)),
+            false => colour,
+        };
+        let colour = MenuButton::new(format!("colour-{at}"))
+            .child(icon("info", 18.).text_color(style.muted))
+            .label(match self.can_name(at) {
+                true => format!("Name and colour of {}", source.name),
+                false => format!("Colour of {}", source.name),
+            })
+            .align(Align::End)
+            .focus_ring(&self.ring)
+            .open(open)
+            .on_toggle(cx.listener(move |diary, &open: &bool, _, cx| {
+                // Closed first: what's typed next is another's name.
+                diary.close_colours_as_typed(cx);
+                let name = diary.sources[at].name.clone();
+                if open {
+                    diary
+                        .naming
+                        .update(cx, |field, cx| field.set_text(name, cx));
+                }
+                diary.colouring = open.then_some(at);
+                // The sliders start from the colour it has.
+                let style = cx.global::<Style>();
+                (diary.colour, diary.mixing) = match diary.sources[at].colour {
+                    CalendarColour::Custom(own) => (rgb(own).into(), true),
+                    accent => (accent.colour(style), false),
+                };
+                cx.notify();
+            }))
+            .popover(colour)
+            .build(style, window, cx);
+        // Over the row's end, a control of its own: there while the pointer or
+        // the keyboard is, and always where there's no pointer.
+        let group = SharedString::from(format!("calendar-{at}"));
+        let button = self
+            .ring
+            .existing(&ElementId::Name(format!("colour-{at}").into()));
+        let on_it =
+            window.focus_visible() && button.is_some_and(|button| button.is_focused(window));
+        let seen = self.phone || open || on_it;
+        div()
+            .relative()
+            .group(group.clone())
+            .child(
+                CheckButton::new(format!("show-{at}"), source.shown)
+                    .label(source.name.clone())
+                    .flat(source.colour.colour(style), 44.)
+                    .focus_ring(&self.ring)
+                    .on_toggle(Self::on(cx, move |diary, &on| {
+                        diary.show_source(at, on);
+                    }))
+                    .build(style, cx),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .right_0()
+                    .flex()
+                    .items_center()
+                    .text_color(style.muted)
+                    .when(!seen, |end| {
+                        end.opacity(0.).group_hover(group, |end| end.opacity(1.))
+                    })
+                    .child(colour),
+            )
+    }
+
+    fn month(
+        &self,
+        events: Rc<[CalendarEvent]>,
+        phone: bool,
+        style: &Style,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        MonthView::new("month", &self.cursor, events)
+            .scrolling(
+                self.top,
+                &self.rows,
+                Self::on(cx, |diary, &by: &i32| {
+                    diary.top = MonthView::row_on(diary.top, by, diary.starts());
+                    diary.browsing = None;
+                }),
+            )
+            .week_starts(self.starts())
+            .clock(self.settings.clock())
+            .today(self.today())
+            .open_days(phone)
+            .focus(&self.page)
+            .focus_ring(&self.ring)
+            .on_cursor(Self::on(cx, |diary, at: &CalendarCursor| diary.move_to(at)))
+            .on_activate(
+                cx.listener(|diary, opened, window, cx| diary.activate(opened, window, cx)),
+            )
+            .build(style, window)
+    }
+
+    /// A phone's strip: the week its two days start in, to choose others
+    /// from. What's marked on it is what the hours show, wherever a swipe or
+    /// a slide has them, so the two go together.
+    fn days(&self, style: &Style, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        let marked: Rc<[(Date, Date)]> = self.shown().map(Entry::days).collect();
+        let mut strip = Pager::new("strip", &self.strip)
+            .on_turn(Self::on(cx, |diary, &by: &i32| diary.turn_strip(by)));
+        for at in self.strip.in_sight(1) {
+            let marked = marked.clone();
+            let week = Calendar::new("days", plus(self.from, at * 7))
+                .week_starts(self.starts())
+                .weekdays(false)
+                .today(self.today())
+                .selected(Some(self.from))
+                .showing(self.from, 2)
+                .going(self.hours.offset())
+                .sliding(self.strip.is_moving())
+                .day_size(34.)
+                .heading(false)
+                .one_week(true)
+                .has_events(move |date| {
+                    marked
+                        .iter()
+                        .any(|(first, last)| (first..=last).contains(&&date))
+                })
+                .on_cursor(Self::on(cx, |diary, &date| diary.go_to(date)))
+                .on_select(Self::on(cx, |diary, &date| diary.go_to(date)))
+                // Only the one that's staying has the keyboard.
+                .when(at == 0, |week| {
+                    week.focus(&self.days).focus_ring(&self.ring)
+                })
+                .build(style, window, cx);
+            strip = strip.page(at, div().pb(px(space::S)).child(week));
+        }
+        div()
+            .id("days-section")
+            .flex_none()
+            .child(Calendar::weekday_letters(self.starts(), style))
+            .child(strip.build(window))
+            .focus_section()
+    }
+
+    /// The hours of a week, or of a phone's two days, with others a swipe
+    /// away.
+    fn hours(
+        &self,
+        room: Room,
+        events: Rc<[CalendarEvent]>,
+        style: &Style,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let (first, days) = self.week(room);
+        let adding = self.draft.as_ref().filter(|draft| {
+            draft.id.is_none() && self.card.open && self.card.what == Some(Card::Draft)
+        });
+        let adding = adding.and_then(|draft| match draft.when(cx) {
+            Ok(When::Timed { start, end, .. }) => {
+                let source = &self.sources[draft.calendar];
+                let time = EventTime::Timed { start, end };
+                let event = CalendarEvent::new("adding", draft.name(cx), time);
+                Some(event.calendar(source.name.clone(), source.colour))
+            }
+            _ => None,
+        });
+        WeekView::new("week", first, &self.cursor, events, &self.scroll, &self.bar)
+            .days(days)
+            .scrolling(
+                &self.hours,
+                Self::on(cx, |diary, &days: &i32| diary.turn_hours(days)),
+            )
+            .now(self.now)
+            .clock(self.settings.clock())
+            .when_some(adding, WeekView::adding)
+            .focus(&self.page)
+            .focus_ring(&self.ring)
+            .on_cursor(Self::on(cx, |diary, at: &CalendarCursor| diary.move_to(at)))
+            .on_activate(
+                cx.listener(|diary, opened, window, cx| diary.activate(opened, window, cx)),
+            )
+            .on_create(cx.listener(|diary, slot: &CalendarSlot, window, cx| {
+                diary.move_to(&CalendarCursor::day(slot.start.date()));
+                diary.add(slot.start, slot.bounds, window, cx);
+            }))
+            .build(style, window)
+    }
+
+    /// The events a day from the cursor's on, or those a search found.
+    fn agenda(&self, words: &str, phone: bool, style: &Style, cx: &Context<Self>) -> AnyElement {
+        let days = self.agenda_days(words);
+        if days.is_empty() {
+            let (title, line) = match words.is_empty() {
+                true => (
+                    "Nothing coming up",
+                    "Your calendars have no events in the month from here.",
+                ),
+                false => (
+                    "Nothing found",
+                    "No event’s title, place or notes have those words.",
+                ),
+            };
+            return StatusPage::new("nothing", title)
+                .icon("view-agenda")
+                .description(line)
+                .build(style)
+                .into_any_element();
+        }
+        let shown = (
+            (self.cursor.date, words.to_owned(), phone),
+            (self.today(), self.settings.clock(), self.listed_from()),
+        );
+        let words = words.to_owned();
+        let groups = Self::still(
+            "days-listed",
+            shown,
+            style,
+            cx,
+            move |diary, style, _, cx| {
+                let days = diary.agenda_days(&words);
+                let groups = days.iter();
+                let groups =
+                    groups.map(|(day, entries)| diary.group(*day, entries, phone, style, cx));
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(space::XL))
+                    .children(groups)
+                    .into_any_element()
+            },
+        );
+        self.listed(groups.fits().w_full(), style)
+            .into_any_element()
+    }
+
+    /// A month's events from the cursor's day on, or those a search found.
+    fn agenda_days(&self, words: &str) -> Vec<(Date, Vec<&Entry>)> {
+        match words.is_empty() {
+            true => agenda(self.shown(), self.cursor.date, 31),
+            false => {
+                // Declined ones too: there's no other way back to them.
+                let found = self
+                    .entries
+                    .iter()
+                    .filter(|entry| self.sources[entry.calendar].seen() && entry.matches(words));
+                agenda(found, Date::MIN, i32::from(i16::MAX) * 200)
+            }
+        }
+    }
+
+    /// Rows down the middle of the page, scrolled.
+    fn listed(&self, rows: impl IntoElement, style: &Style) -> Stateful<Div> {
+        let column = div()
+            .w_full()
+            .max_w(px(632.))
+            .mx_auto()
+            .px(px(space::L))
+            .pt(px(space::S))
+            .pb(px(space::XL))
+            .child(rows);
+        div()
+            .id("list-section")
+            .size_full()
+            .child(
+                ScrolledWindow::new("list", &self.list_scroll, &self.list_bar)
+                    .child(column)
+                    .build(style)
+                    .size_full(),
+            )
+            .focus_section()
+    }
+
+    /// A day's events, as rows.
+    fn group(
+        &self,
+        day: Date,
+        entries: &[&Entry],
+        phone: bool,
+        style: &Style,
+        cx: &Context<Self>,
+    ) -> Div {
+        let rows = entries
+            .iter()
+            .map(|entry| self.row(day, entry, phone, style, cx));
+        PreferencesGroup::new()
+            .heading(day_title(day, self.today()))
+            .rows(rows)
+            .build(style)
+    }
+
+    /// An event: on a phone its times are one over the other, to leave its
+    /// title the width.
+    fn row(
+        &self,
+        day: Date,
+        entry: &Entry,
+        phone: bool,
+        style: &Style,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let source = &self.sources[entry.calendar];
+        let clock = |at: DateTime| self.settings.clock().words(at.time());
+        let when = match entry.time {
+            EventTime::AllDay { .. } => "All day".to_owned(),
+            EventTime::Timed { start, end } => format!("{} to {}", clock(start), clock(end)),
+        };
+        let times = match entry.time {
+            EventTime::Timed { start, end } if phone => vec![clock(start), clock(end)],
+            _ => vec![when.clone()],
+        };
+        let times = times.into_iter().map(|time| div().child(time));
+        let mut under = source.name.to_string();
+        if !entry.place.is_empty() {
+            under.push_str(&format!(", {}", entry.place));
+        }
+        if entry.declined() {
+            under.push_str(", not going");
+        }
+        let last = entry.days().1;
+        if last > day {
+            under.push_str(&format!(", until {}", last.strftime("%a %-d %b")));
+        }
+        let from = Rc::new(Cell::new(Bounds::default()));
+        let (id, bounds) = (entry.id, from.clone());
+        let row = ActionRow::new(entry.title.clone())
+            .id(format!("row-{id}-{day}"))
+            .subtitle(under)
+            .prefix(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(space::M))
+                    .child(
+                        div()
+                            .w(px(if phone { 48. } else { 100. } * text::scale()))
+                            .text_size(text::SECONDARY.px())
+                            .text_color(style.muted)
+                            .children(times),
+                    )
+                    .child(bar(source.colour, style).h(px(32. * text::scale()))),
+            )
+            .on_click(Self::on(cx, move |diary, _| diary.see(id, bounds.get())))
+            .build(style)
+            .aria_label(format!("{}, {when}", entry.title));
+        noted(row, &from)
+    }
+
+    fn events_page(
+        &self,
+        room: Room,
+        style: &Style,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> NavigationPage {
+        let phone = room == Room::Phone;
+        let shown = (
+            (self.title(room), self.flap_out(room), self.searching),
+            (
+                room,
+                window.is_window_active(),
+                window.is_maximized(),
+                self.waiting.is_empty(),
+                self.can_set(),
+                self.adding_from_button(),
+            ),
+        );
+        let header = Self::still(
+            "header-kept",
+            shown,
+            style,
+            cx,
+            move |diary, style, window, cx| {
+                diary.header(room, style, window, cx).into_any_element()
+            },
+        );
+        let foot = Self::still(
+            "foot",
+            (room, self.view),
+            style,
+            cx,
+            move |diary, style, _, cx| diary.view_bar(room, style, cx).into_any_element(),
+        );
+        let words = self.search.read(cx).text().trim().to_owned();
+        let found = self.searching && !words.is_empty();
+        let section = |view: Stateful<Div>| {
+            div()
+                .id("events-section")
+                .size_full()
+                .child(view)
+                .focus_section()
+                .into_any_element()
+        };
+        let page = match self.view {
+            _ if let Kept::Failed(error) = &self.kept => {
+                StatusPage::new("failed", "Your calendar couldn’t be opened")
+                    .icon("dialog-warning")
+                    .description(format!("{error}. Nothing in it has been changed."))
+                    .build(style)
+                    .into_any_element()
+            }
+            _ if found => self.agenda(&words, phone, style, cx),
+            View::Agenda => self.agenda("", phone, style, cx),
+            View::Week => section(self.hours(room, self.events(), style, window, cx)),
+            View::Month => section(self.month(self.events(), phone, style, window, cx)),
+        };
+        let bar = SearchBar::new("search-bar", self.searching).entry(
+            SearchEntry::new("search", self.search.clone())
+                .focus_ring(&self.ring)
+                .build(style, cx),
+        );
+        let steps = (phone && !found).then(|| {
+            div()
+                .id("steps-section")
+                .flex_none()
+                .pl(px(space::L))
+                .pr(px(space::S))
+                .pb(px(space::S))
+                .flex()
+                .items_center()
+                .child(
+                    div()
+                        .id("shown")
+                        .role(skaera::Role::Heading)
+                        .aria_label(self.title(room))
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .items_baseline()
+                        .gap(px(space::S))
+                        .text_size(text::LARGE_TITLE.px())
+                        .line_height(text::LARGE_TITLE.line_px())
+                        .child(
+                            div()
+                                .font_weight(FontWeight::BOLD)
+                                .child(self.month_shown().strftime("%B").to_string()),
+                        )
+                        .child(
+                            div()
+                                .font_weight(FontWeight::NORMAL)
+                                .text_color(style.muted)
+                                .child(self.month_shown().year().to_string()),
+                        ),
+                )
+                .child(self.step_button(-1, style, cx))
+                .child(self.step_button(1, style, cx))
+                .focus_section()
+        });
+        let days =
+            (phone && !found && self.view == View::Week).then(|| self.days(style, window, cx));
+        let sign_in = Self::act(cx, Self::show_sign_in);
+        let sign_in = move |_: &skaera::ClickEvent, window: &mut Window, cx: &mut skaera::App| {
+            sign_in(window, cx)
+        };
+        let content = div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .id("search-section")
+                    .flex_none()
+                    .child(bar)
+                    .focus_section(),
+            )
+            .child(
+                Banner::new("signed-out", "iCloud needs you to sign in again")
+                    .kind(BannerKind::Warning)
+                    .revealed(self.signed_out())
+                    .primary_button("Sign in", sign_in)
+                    .narrow(phone)
+                    .focus_ring(&self.ring),
+            )
+            .children(steps)
+            .children(days)
+            .child(div().flex_1().min_h_0().child(page));
+        NavigationPage::new("events", self.title(room))
+            .header(
+                div()
+                    .id("header-section")
+                    .child(header.fits().live_under_pointer().w_full())
+                    .focus_section(),
+            )
+            .content(content)
+            .bottom_bar(foot.fits().live_under_pointer().flex_none().w_full())
+    }
+}
+
+impl Render for Diary {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.ring.begin();
+        let style = cx.global::<Style>().clone();
+        let floating = window::floating(window);
+        window::set_inset(floating, window);
+        if self.dialog.sync(self.open.as_ref(), motion::animate(cx)) {
+            motion::next_frame(window);
+        }
+        let room = Room::of(breakpoints::available_width(window));
+        let phone = room == Room::Phone;
+        self.phone = phone;
+        self.reach_on();
+        // Widened, the window has its sidebar for them.
+        if !phone && self.open == Some(Open::Calendars) {
+            self.close_dialog(window);
+        }
+        let side = (!phone).then(|| self.side(&style, window, cx));
+        let events = self.events_page(room, &style, window, cx);
+        let split = OverlaySplitView::new("split")
+            .when_some(side, OverlaySplitView::sidebar)
+            .content(events)
+            // Room for the longest month's name between its arrows.
+            .sidebar_width(300. * text::scale().max(1.))
+            .collapsed(phone)
+            .show_sidebar(!phone && self.flap_out(room))
+            .focus_ring(&self.ring);
+        let raised = content_palette(&style);
+        let card = self.card(&raised, window, cx);
+        let shown = self.dialog.shown().map(|(open, phase)| (*open, phase));
+        let dialog = shown.map(|(open, phase)| self.dialog(open, phase, &raised, window, cx));
+        let picker = self.picker(&raised, window, cx);
+        let menu = self.menu(window, cx);
+        let surface: Stateful<Div> = div()
+            .id("surface")
+            .relative()
+            .size_full()
+            .bg(style.main)
+            .text_color(style.text)
+            .font_family(style.font.clone())
+            .text_size(text::BODY.px())
+            .font_weight(FontWeight::MEDIUM)
+            .on_key_down(cx.listener(Self::keys))
+            .child(split)
+            .children(card)
+            .children(dialog)
+            .children(picker)
+            .children(menu)
+            .child(
+                // Over the bar at the bottom, not on it.
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .bottom(px(56. * text::scale().max(1.)))
+                    .child(
+                        ToastOverlay::new(&self.toasts)
+                            .palette(&raised)
+                            .on_action(cx.listener(|diary, action: &ToastAction, window, cx| {
+                                match action.action.as_ref() {
+                                    "undo" => diary.undo(cx),
+                                    "write-on" => diary.write_on(window),
+                                    _ => {}
+                                }
+                                cx.notify();
+                            }))
+                            .focus_ring(&self.ring),
+                    ),
+            )
+            .child(
+                self.ring
+                    .overlay(window.focus_visible(), cx.animations_enabled()),
+            );
+        window::frame(window::surface(surface, floating, &style), floating, &style)
+    }
+}
