@@ -17,7 +17,9 @@ if ! flatpak info org.flatpak.Builder >/dev/null 2>&1; then
     flatpak install --user --noninteractive flathub org.flatpak.Builder
 fi
 
-flatpak run org.flatpak.Builder --user --install --force-clean \
+# Workaround: without rofiles-fuse, whose fusermount fails inside the builder on
+# Ubuntu. It only guards the builder's cache, which one module hardly needs.
+flatpak run org.flatpak.Builder --user --install --force-clean --disable-rofiles-fuse \
     --state-dir="$root/target/flatpak-state" --install-deps-from=flathub \
     "$root/target/flatpak-build" "$root/packaging/flatpak/io.github.Mars7x.Henday.yml"
 echo "Installed Henday. Open it from the app grid, or: flatpak run io.github.Mars7x.Henday"
