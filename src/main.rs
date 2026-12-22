@@ -33,40 +33,20 @@ use std::rc::Rc;
 /// What the desktop knows it by: its `.desktop` file's name.
 const APP_ID: &str = "io.github.Mars7x.Henday";
 
-/// The icons Skaera doesn't have, and then its own.
+/// Skaera's icons, some by the calendar's own names.
 struct Icons;
 
 impl AssetSource for Icons {
     fn load(&self, path: &str) -> skaera::Result<Option<Cow<'static, [u8]>>> {
-        macro_rules! icons {
-            ($($name:literal),* $(,)?) => {
-                match path {
-                    $($name => Some(include_bytes!(concat!("icons/", $name, ".svg")).as_slice()),)*
-                    _ => None,
-                }
-            };
-        }
-        let own = icons!(
-            "alarm",
-            "calendars",
-            "clock",
-            "document-edit",
-            "globe",
-            "info",
-            "location",
-            "notes",
-            "repeat",
-            "settings",
-            "sidebar-show",
-            "user-trash",
-            "view-agenda",
-            "view-month",
-            "view-week",
-        );
-        match own {
-            Some(icon) => Ok(Some(Cow::Borrowed(icon))),
-            None => skaera::widgets::icons::Assets.load(path),
-        }
+        skaera::widgets::icons::Assets.load(match path {
+            "clock" => "document-open-recent",
+            "document-edit" => "pencil",
+            "info" => "help-about",
+            "sidebar-show" => "sidebar",
+            "user-trash" => "trash",
+            "view-agenda" => "list",
+            path => path,
+        })
     }
 
     fn list(&self, _: &str) -> skaera::Result<Vec<SharedString>> {

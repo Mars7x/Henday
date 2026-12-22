@@ -3566,7 +3566,7 @@ checksum = "56199f7ddabf13fe5074ce809e7d3f42b42ae711800501b5b16ea82ad029c39d"
 
 [[package]]
 name = "skaera"
-version = "0.1.0"
+version = "2026.12.22"
 dependencies = [
  "skaera-core",
  "skaera-wayland",
@@ -3575,7 +3575,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-core"
-version = "0.1.0"
+version = "2026.12.22"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -3622,7 +3622,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-decode"
-version = "0.1.0"
+version = "2026.12.22"
 dependencies = [
  "bytemuck",
  "fast_image_resize",
@@ -3645,7 +3645,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-macros"
-version = "0.1.0"
+version = "2026.12.22"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3654,7 +3654,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-render"
-version = "0.1.0"
+version = "2026.12.22"
 dependencies = [
  "anyhow",
  "blade-graphics",
@@ -3672,7 +3672,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-wayland"
-version = "0.1.0"
+version = "2026.12.22"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -3704,7 +3704,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-widgets"
-version = "0.1.0"
+version = "2026.12.22"
 dependencies = [
  "ashpd 0.11.0",
  "async-io",

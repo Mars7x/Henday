@@ -191,13 +191,24 @@ impl Diary {
                 .end(self.main_menu(style, window, cx));
         }
         let out = self.flap_out(room);
-        let label = if out { "Hide sidebar" } else { "Show sidebar" };
-        let flap = move |diary: &mut Diary, _: &mut Window, _: &mut Context<Diary>| {
-            diary.flap = Some(!out);
-        };
+        let act = Self::act(cx, move |diary, _, _| diary.flap = Some(!out));
+        // Lit while the sidebar's out. Pressed or not says the rest, so its
+        // name stays the same.
+        let flap = Button::new("sidebar")
+            .flat()
+            .size(ButtonSize::Icon)
+            .icon("sidebar-show")
+            .label("Sidebar")
+            .tooltip(if out { "Hide sidebar" } else { "Show sidebar" })
+            .chosen(out)
+            .on_click(move |_, window, cx| act(window, cx))
+            .build(style);
+        let flap = self
+            .ring
+            .control(flap, "sidebar".into(), radius::BUTTON, cx);
         header
             .start_buttons(!out)
-            .start(self.icon_button("sidebar", "sidebar-show", label, style, cx, flap))
+            .start(flap)
             .title(page_title("title", self.title(room), style))
             .end(search)
             .when_some(add, HeaderBar::end)

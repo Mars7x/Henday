@@ -121,5 +121,5 @@ Account and an **app-specific password**, not your usual one:
 ## Licence
 
 MIT or Apache 2.0, at your choice. See [LICENSE-MIT](LICENSE-MIT) and
-[LICENSE-APACHE](LICENSE-APACHE). The icons inside the app are Lucide's, under
-[their own licence](src/icons/LICENSE-Lucide.txt).
+[LICENSE-APACHE](LICENSE-APACHE). The icons inside the app are Skaera's, based
+on Lucide's (ISC).
