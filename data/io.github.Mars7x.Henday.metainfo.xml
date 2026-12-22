@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.Mars7x.Henday</id>
+  <name>Henday</name>
+  <summary>See and plan your days, with iCloud or without</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <developer id="io.github.mars7x">
+    <name>Mars7x</name>
+  </developer>
+  <description>
+    <p>
+      Henday is a calendar with a month, a week and an agenda. It keeps
+      calendars of its own on your computer, and those in iCloud beside them.
+    </p>
+    <ul>
+      <li>Add an event with a click on a time, or the button at the top</li>
+      <li>Repeats, alerts, time zones, and invitations to answer</li>
+      <li>Works offline, and sends what changed once it's back</li>
+      <li>Imports and exports calendar files</li>
+      <li>Fits a phone's screen as well as a desktop's</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.Mars7x.Henday.desktop</launchable>
+  <url type="homepage">https://github.com/Mars7x/Henday</url>
+  <url type="bugtracker">https://github.com/Mars7x/Henday/issues</url>
+  <content_rating type="oars-1.1"/>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+    <control>touch</control>
+  </supports>
+  <releases>
+    <release version="0.1.0" date="2026-12-22"/>
+  </releases>
+</component>

@@ -1,0 +1,415 @@
+//! An event being added or changed: what's typed so far, and whether it
+//! makes sense yet.
+
+use crate::entries::{Entry, parse_time};
+use crate::settings::Settings;
+use henday_core::{Alert, Custom, Often, Repeat, Unit, When};
+use jiff::ToSpan;
+use skaera::widgets::calendar::{Date, DateTime, Time, Weekday};
+use skaera::widgets::{CalendarClock, TextInput};
+use skaera::{App, Entity, SharedString, prelude::*};
+
+/// What's chosen for how it repeats.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Repeats {
+    #[default]
+    Never,
+    Plain(Often),
+    /// Put together by hand.
+    Custom(Custom),
+    /// The rule it came with, which there's no choice for.
+    Own(Repeat),
+}
+
+/// All that's said of an event, to tell if any of it has changed.
+#[derive(Default, PartialEq)]
+struct SoFar {
+    words: [String; 5],
+    days: (Date, Date, Option<Date>),
+    all_day: bool,
+    zone: Option<String>,
+    repeats: Repeats,
+    calendar: usize,
+    alert: Option<Alert>,
+}
+
+pub struct Draft {
+    /// The event being changed; none for a new one.
+    pub id: Option<usize>,
+    pub title: Entity<TextInput>,
+    pub place: Entity<TextInput>,
+    pub notes: Entity<TextInput>,
+    pub from: Entity<TextInput>,
+    pub to: Entity<TextInput>,
+    pub first: Date,
+    pub last: Date,
+    pub all_day: bool,
+    /// The zone its times are in; none is wherever the reader is.
+    pub zone: Option<String>,
+    pub repeats: Repeats,
+    /// The last day it may be on, unless its rule's its own.
+    pub until: Option<Date>,
+    /// The rule it came with, until another's chosen.
+    pub came: Option<Repeat>,
+    pub calendar: usize,
+    pub alert: Option<Alert>,
+    /// How its times are written, though they may be typed either way.
+    clock: CalendarClock,
+    /// Whether it's being given a place, and notes.
+    placing: bool,
+    noting: bool,
+    /// As it was to begin with.
+    before: SoFar,
+}
+
+fn field(
+    text: impl Into<SharedString>,
+    hint: impl Into<SharedString>,
+    label: &'static str,
+    cx: &mut App,
+) -> Entity<TextInput> {
+    let (text, hint) = (text.into(), hint.into());
+    cx.new(|cx| TextInput::new(text, hint, cx).label(label))
+}
+
+/// The fields it starts and ends in.
+fn times([from, to]: [String; 2], clock: CalendarClock, cx: &mut App) -> [Entity<TextInput>; 2] {
+    let hint = |hour| clock.words(Time::constant(hour, 0, 0, 0));
+    [
+        field(from, hint(9), "Start time", cx),
+        field(to, hint(10), "End time", cx),
+    ]
+}
+
+fn notes(text: impl Into<SharedString>, cx: &mut App) -> Entity<TextInput> {
+    let text = text.into();
+    cx.new(|cx| {
+        TextInput::new(text, "Anything to remember", cx)
+            .lines(3..=8)
+            .label("Notes")
+    })
+}
+
+impl Draft {
+    /// A new event at `start`, as long as they're set to be.
+    pub fn new(
+        start: DateTime,
+        zone: Option<String>,
+        calendar: usize,
+        settings: &Settings,
+        cx: &mut App,
+    ) -> Self {
+        let end = start.saturating_add(i64::from(settings.length).minutes());
+        let clock = settings.clock();
+        let written = [start, end].map(|at| clock.words(at.time()));
+        let [from, to] = times(written, clock, cx);
+        let draft = Draft {
+            id: None,
+            title: field("", "New event", "Title", cx),
+            place: field("", "Where it is", "Location", cx),
+            notes: notes("", cx),
+            from,
+            to,
+            first: start.date(),
+            last: end.date(),
+            all_day: false,
+            zone,
+            repeats: Repeats::Never,
+            until: None,
+            came: None,
+            calendar,
+            alert: settings.alert,
+            clock,
+            placing: false,
+            noting: false,
+            before: SoFar::default(),
+        };
+        Draft {
+            before: draft.so_far(cx),
+            ..draft
+        }
+    }
+
+    /// `entry` as it is, by its own clock. `here` is the zone it would have
+    /// were it to have times.
+    pub fn of(entry: &Entry, here: Option<String>, clock: CalendarClock, cx: &mut App) -> Self {
+        let details = &entry.one.details;
+        let (start, end, zone) = match &details.when {
+            When::Timed { start, end, zone } => (*start, *end, zone.clone()),
+            // Office hours do to start from.
+            When::AllDay { first, last } => (first.at(9, 0, 0, 0), last.at(10, 0, 0, 0), here),
+        };
+        let (repeats, until) = match &entry.repeat {
+            None => (Repeats::Never, None),
+            Some(repeat) => match repeat.plain() {
+                Some((often, until)) => (Repeats::Plain(often), until),
+                None => match repeat.as_custom(entry.one.at.date()) {
+                    Some((custom, until)) => (Repeats::Custom(custom), until),
+                    None => (Repeats::Own(repeat.clone()), None),
+                },
+            },
+        };
+        let written = [start, end].map(|at| clock.words(at.time()));
+        let [from, to] = times(written, clock, cx);
+        let draft = Draft {
+            id: Some(entry.id),
+            title: field(entry.title.clone(), "New event", "Title", cx),
+            place: field(entry.place.clone(), "Where it is", "Location", cx),
+            notes: notes(entry.notes.clone(), cx),
+            from,
+            to,
+            first: start.date(),
+            last: end.date(),
+            all_day: matches!(details.when, When::AllDay { .. }),
+            zone,
+            repeats,
+            until,
+            came: entry.repeat.clone(),
+            calendar: entry.calendar,
+            alert: entry.alert,
+            clock,
+            placing: false,
+            noting: false,
+            before: SoFar::default(),
+        };
+        Draft {
+            before: draft.so_far(cx),
+            ..draft
+        }
+    }
+
+    /// Whether it has a place, or is being given one.
+    pub fn has_place(&self, cx: &App) -> bool {
+        self.placing || !self.place.read(cx).text().is_empty()
+    }
+
+    pub fn has_notes(&self, cx: &App) -> bool {
+        self.noting || !self.notes.read(cx).text().is_empty()
+    }
+
+    /// Makes room for its notes, or else its place, and says which field
+    /// that's in.
+    pub fn open_words(&mut self, notes: bool) -> &Entity<TextInput> {
+        match notes {
+            true => {
+                self.noting = true;
+                &self.notes
+            }
+            false => {
+                self.placing = true;
+                &self.place
+            }
+        }
+    }
+
+    /// Whether it repeats in a way that can be given an end here.
+    pub fn can_stop(&self) -> bool {
+        matches!(self.repeats, Repeats::Plain(_) | Repeats::Custom(_))
+    }
+
+    fn so_far(&self, cx: &App) -> SoFar {
+        let fields = [&self.title, &self.place, &self.notes, &self.from, &self.to];
+        SoFar {
+            words: fields.map(|field| field.read(cx).text().to_owned()),
+            days: (self.first, self.last, self.until),
+            all_day: self.all_day,
+            zone: self.zone.clone(),
+            repeats: self.repeats.clone(),
+            calendar: self.calendar,
+            alert: self.alert,
+        }
+    }
+
+    /// Whether anything's been said that would be lost with it.
+    pub fn is_changed(&self, cx: &App) -> bool {
+        self.before != self.so_far(cx)
+    }
+
+    /// Moves the day it starts, and with it the day it ends.
+    pub fn start_on(&mut self, date: Date) {
+        let long = self.first.duration_until(self.last);
+        if let Repeats::Custom(custom) = &mut self.repeats {
+            custom.follow(self.first, date);
+        }
+        self.first = date;
+        self.last = date.saturating_add(long);
+    }
+
+    /// Has a repeat by the week be on `day`, or not. If that was the first
+    /// one's day, it starts on the next there is.
+    pub fn repeat_on(&mut self, day: Weekday, on: bool) {
+        let Repeats::Custom(custom) = &mut self.repeats else {
+            return;
+        };
+        custom.set_day(day, on);
+        let first = custom.next_day(self.first);
+        self.came = None;
+        if first != self.first {
+            self.start_on(first);
+        }
+    }
+
+    /// What there is to begin with of a repeat that's put together by hand.
+    pub fn custom(&self, week_starts: Weekday) -> Custom {
+        if let Repeats::Custom(custom) = &self.repeats {
+            return custom.clone();
+        }
+        let rule = self.repeat().and_then(|rule| rule.as_custom(self.first));
+        let custom = rule.map(|(custom, _)| Custom {
+            week_starts,
+            ..custom
+        });
+        custom.unwrap_or_else(|| Custom::new(self.first, week_starts))
+    }
+
+    /// A last day to start choosing from: far enough on to have several.
+    pub fn some_until(&self) -> Date {
+        match self.repeats {
+            Repeats::Plain(Often::Yearly)
+            | Repeats::Custom(Custom {
+                unit: Unit::Year, ..
+            }) => self.first.saturating_add(5.years()),
+            _ => self.first.saturating_add(3.months()),
+        }
+    }
+
+    /// What it's called: "New event" until it has a title.
+    pub fn name(&self, cx: &App) -> SharedString {
+        match self.title.read(cx).text().trim() {
+            "" => "New event".into(),
+            title => title.to_owned().into(),
+        }
+    }
+
+    pub fn repeat(&self) -> Option<Repeat> {
+        match &self.repeats {
+            Repeats::Never => None,
+            Repeats::Plain(often) => Some(Repeat::often(*often, self.until)),
+            Repeats::Custom(custom) => {
+                // As it was written, if that still says the same.
+                let came = self.came.as_ref().filter(|came| {
+                    let says = came.as_custom(self.first);
+                    says.is_some_and(|(says, until)| says == *custom && until == self.until)
+                });
+                let new = || Repeat::custom(custom, self.first, self.until);
+                Some(came.cloned().unwrap_or_else(new))
+            }
+            Repeats::Own(repeat) => Some(repeat.clone()),
+        }
+    }
+
+    /// When it is, or what's wrong with that.
+    pub fn when(&self, cx: &App) -> Result<When, &'static str> {
+        const BACKWARDS: &str = "It ends before it starts";
+        let when = if self.all_day {
+            let (first, last) = (self.first, self.last);
+            if last < first {
+                return Err(BACKWARDS);
+            }
+            When::AllDay { first, last }
+        } else {
+            let time = |field: &Entity<TextInput>| parse_time(field.read(cx).text());
+            let (Some(from), Some(to)) = (time(&self.from), time(&self.to)) else {
+                return Err(match self.clock {
+                    CalendarClock::TwentyFour => "Write a time as 09:30",
+                    CalendarClock::Twelve => "Write a time as 9:30 am",
+                });
+            };
+            let (start, end) = (self.first.to_datetime(from), self.last.to_datetime(to));
+            if end < start {
+                return Err(BACKWARDS);
+            }
+            When::Timed {
+                start,
+                end,
+                zone: self.zone.clone(),
+            }
+        };
+        let plain = self.can_stop();
+        match self.until {
+            Some(until) if plain && until < self.first => {
+                Err("It stops repeating before it starts")
+            }
+            _ => Ok(when),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::entries::tests::entry;
+    use skaera::TestAppContext;
+    use skaera::widgets::EventTime;
+
+    fn draft(rule: &str, cx: &mut TestAppContext) -> Draft {
+        // Friday 25 December.
+        let start = Date::constant(2026, 12, 25).at(9, 0, 0, 0);
+        let end = Date::constant(2026, 12, 25).at(10, 0, 0, 0);
+        let mut entry = entry("Swim", EventTime::Timed { start, end });
+        entry.repeat = Some(Repeat::new(rule).unwrap());
+        cx.update(|cx| Draft::of(&entry, None, Settings::default().clock(), cx))
+    }
+
+    fn rule(draft: &Draft) -> String {
+        draft.repeat().unwrap().rule().to_owned()
+    }
+
+    fn days(draft: &Draft) -> Vec<Weekday> {
+        match &draft.repeats {
+            Repeats::Custom(custom) => custom.days.clone(),
+            _ => Vec::new(),
+        }
+    }
+
+    #[skaera::test]
+    fn a_rule_thats_left_alone_stays_as_it_was_written(cx: &mut TestAppContext) {
+        for written in [
+            "INTERVAL=2;FREQ=WEEKLY;BYDAY=FR,MO",
+            "FREQ=MONTHLY;BYDAY=-1FR",
+            "FREQ=MONTHLY;BYDAY=FR;BYSETPOS=2;COUNT=3",
+        ] {
+            assert_eq!(rule(&draft(written, cx)), written);
+        }
+    }
+
+    #[skaera::test]
+    fn the_first_is_always_on_one_of_the_days_chosen(cx: &mut TestAppContext) {
+        let mut draft = draft("FREQ=WEEKLY;BYDAY=FR", cx);
+        assert!(matches!(draft.repeats, Repeats::Custom(_)));
+        draft.repeat_on(Weekday::Monday, true);
+        assert_eq!(draft.first, Date::constant(2026, 12, 25));
+        assert!(rule(&draft).contains("BYDAY=MO,FR"), "{}", rule(&draft));
+        // Without its own day it's on from the next there is.
+        draft.repeat_on(Weekday::Friday, false);
+        assert_eq!(draft.first, Date::constant(2026, 12, 28));
+        assert_eq!(draft.last, draft.first);
+        assert_eq!(days(&draft), [Weekday::Monday]);
+        // The last can't go.
+        draft.repeat_on(Weekday::Monday, false);
+        assert_eq!(days(&draft), [Weekday::Monday]);
+        // Moved to another day, that's the day it's on.
+        draft.start_on(Date::constant(2026, 12, 30));
+        assert_eq!(days(&draft), [Weekday::Wednesday]);
+        assert_eq!(rule(&draft), "FREQ=WEEKLY");
+    }
+
+    #[skaera::test]
+    fn what_would_be_lost_is_known(cx: &mut TestAppContext) {
+        let mut draft = draft("FREQ=WEEKLY", cx);
+        assert!(!cx.update(|cx| draft.is_changed(cx)));
+        // Opening a line for its place says nothing yet.
+        draft.open_words(false);
+        assert!(cx.update(|cx| draft.has_place(cx) && !draft.has_notes(cx)));
+        assert!(!cx.update(|cx| draft.is_changed(cx)));
+        cx.update(|cx| {
+            draft
+                .place
+                .update(cx, |place, cx| place.set_text("Lido", cx))
+        });
+        assert!(cx.update(|cx| draft.is_changed(cx)));
+        cx.update(|cx| draft.place.update(cx, |place, cx| place.set_text("", cx)));
+        draft.all_day = true;
+        assert!(cx.update(|cx| draft.is_changed(cx)));
+    }
+}

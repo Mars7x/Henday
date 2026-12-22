@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Henday
+GenericName=Calendar
+Comment=See and plan your days
+Exec=henday %f
+Icon=io.github.Mars7x.Henday
+Terminal=false
+Categories=Office;Calendar;
+Keywords=calendar;event;schedule;agenda;appointment;icloud;
+MimeType=text/calendar;
+StartupNotify=true
+StartupWMClass=io.github.Mars7x.Henday

@@ -1,0 +1,56 @@
+# Henday as a Flatpak, the only way it's packaged. scripts/install-flatpak.sh
+# builds and installs it. cargo-sources.json comes from Cargo.lock: run
+# scripts/sync-cargo-sources.py whenever the lock changes.
+id: io.github.Mars7x.Henday
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: henday
+
+# Nothing else: files, notifications, the keyring and the desktop's settings
+# are asked for through its portals.
+finish-args:
+  - --socket=wayland
+  - --device=dri
+  # iCloud.
+  - --share=network
+
+modules:
+  - name: henday
+    buildsystem: simple
+    # Skaera sits beside it, where Cargo.toml's path dependency
+    # (../skaera/crates/skaera) expects it.
+    subdir: henday
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      env:
+        CARGO_HOME: /run/build/henday/cargo
+        CARGO_NET_OFFLINE: 'true'
+    build-commands:
+      # Two at a time, to be kind to a laptop's memory.
+      - cargo build --release --locked --offline -j 2 -p henday
+      - install -Dm755 -t /app/bin target/release/henday
+      - install -Dm644 -t /app/share/applications data/io.github.Mars7x.Henday.desktop
+      - install -Dm644 -t /app/share/metainfo data/io.github.Mars7x.Henday.metainfo.xml
+      - |
+        for size in scalable 16x16 24x24 32x32; do
+          install -Dm644 -t /app/share/icons/hicolor/$size/apps data/icons/hicolor/$size/apps/io.github.Mars7x.Henday.svg
+        done
+    sources:
+      # The working trees: it isn't published on Flathub, so it's always
+      # built from them.
+      - type: dir
+        path: ../..
+        dest: henday
+        skip:
+          - target
+          - .git
+      - type: dir
+        path: ../../../skaera
+        dest: skaera
+        skip:
+          - target
+          - .git
+      - cargo-sources.json

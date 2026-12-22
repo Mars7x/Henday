@@ -1,0 +1,1304 @@
+//! The window: a sidebar with a small month over the calendars, beside a
+//! month, a week or an agenda (`MonthView`, `WeekView`, rows), and a foot to
+//! go through them.
+//!
+//! Click an event to see it, change it or delete it; click an empty time to
+//! add one (or, from the keyboard, Enter on its day). The sidebar is a flap,
+//! put away and brought back from the header; the end of a calendar's row in it opens
+//! its colour.
+//!
+//! Everything goes on without end: swipe sideways through the weeks, or up
+//! and down through the months. At a phone's width the week is two days'
+//! hours under a strip of their week, a tap on a day of the month opens it
+//! there, and calendars and events open as sheets.
+//!
+//! This part is what the window knows and what changes it. What it looks
+//! like is in `page` and, for all that opens over it, `cards`. The calendars
+//! themselves, and those from online, are in `accounts`, being asked to
+//! events in `invitations`, files to and from other apps in `files`, and
+//! what's chosen for all of it is in `settings`.
+
+mod accounts;
+mod cards;
+mod draft;
+mod editor;
+mod files;
+mod invitations;
+mod page;
+mod settings;
+
+use self::settings::{Page, Setting};
+use crate::entries::{Entry, Group, Source};
+use crate::keep::{News, Task};
+use crate::online::{Ask, Heard};
+use crate::settings::Settings;
+use crate::{reminders, sample};
+use draft::Draft;
+use henday_core::{Book, CalendarId, Change, Details, Event, EventId, Scope, StoreError};
+use jiff::tz::TimeZone;
+use serde::{Deserialize, Serialize};
+use skaera::widgets::calendar::{Date, DateTime, Time, Weekday};
+use skaera::widgets::motion::Presence;
+use skaera::widgets::navigation::{breakpoints, is_back_key};
+use skaera::widgets::toast::ToastId;
+use skaera::widgets::{
+    CalendarCursor, CalendarEvent, CalendarOpened, CalendarPlace, MonthView, PagerState, ScrollBar,
+    TextInput, TextInputEvent, Toast, Toasts, WeekView, focus::Ring, input::search,
+};
+use skaera::{
+    App, Bounds, Context, Entity, FocusHandle, Focusable, Hsla, KeyDownEvent, Pixels, ScrollHandle,
+    Window, prelude::*, px,
+};
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::mpsc::Sender;
+use std::time::Duration;
+
+/// How often the clock is looked at.
+const TICK: Duration = Duration::from_secs(10);
+/// How far either side of what's shown series are worked out, in days, and
+/// how near the end of that they're worked out further.
+const REACH: i32 = 400;
+const NEAR: i32 = 100;
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum View {
+    Month,
+    Week,
+    Agenda,
+}
+
+const VIEWS: [(View, &str, &str); 3] = [
+    (View::Month, "Month", "view-month"),
+    (View::Week, "Week", "view-week"),
+    (View::Agenda, "Agenda", "view-agenda"),
+];
+
+/// Where the calendars and events come from.
+pub enum From {
+    /// Made up, and kept nowhere.
+    Sample,
+    /// The disk: told of what changes, and telling how that goes.
+    Kept {
+        tasks: Sender<Task>,
+        news: async_channel::Receiver<News>,
+        /// And what's online, the same way.
+        asks: Sender<Ask>,
+        heard: async_channel::Receiver<Heard>,
+    },
+}
+
+/// How what's kept is doing.
+enum Kept {
+    Sample,
+    Opening,
+    Saved,
+    /// Something's not written yet: it's being tried again.
+    Unsaved,
+    Failed(StoreError),
+}
+
+/// How the window lays out, by its width.
+#[derive(Clone, Copy, PartialEq)]
+enum Room {
+    /// One thing at a time, the calendars a sheet.
+    Phone,
+    /// The sidebar put away until it's asked for, so a week has the width.
+    Narrow,
+    Wide,
+}
+
+impl Room {
+    fn of(width: f32) -> Room {
+        match width {
+            ..700. => Room::Phone,
+            ..940. => Room::Narrow,
+            _ => Room::Wide,
+        }
+    }
+}
+
+/// The card that's open over the page, beside what it's about.
+#[derive(Clone, Copy, PartialEq)]
+enum Card {
+    Event(usize),
+    /// The event being written.
+    Draft,
+}
+
+/// The dialog that's open.
+#[derive(Clone, Copy, PartialEq)]
+enum Open {
+    /// The event being written, where there's no room for a card.
+    Draft,
+    /// Which of a series what's been written changes.
+    Scope,
+    /// How much of a series to delete.
+    Delete(usize),
+    /// The calendars, where there's no sidebar for them.
+    Calendars,
+    /// An event, where there's no room for a card beside it.
+    Event(usize),
+    Shortcuts,
+    NewCalendar,
+    DeleteCalendar,
+    Settings,
+    Invitations,
+    /// The events in a file, before they're added.
+    Import,
+    /// Signing in to an account calendars come from, and leaving it.
+    SignIn,
+    Disconnect,
+}
+
+/// What a swipe has moved.
+#[derive(Clone, Copy, PartialEq)]
+enum Swiped {
+    Hours,
+    Strip,
+}
+
+/// What a chooser's menu chooses.
+#[derive(Clone, Copy, PartialEq)]
+enum Choice {
+    Calendar,
+    Alert,
+    Repeat,
+    /// What a repeat put together by hand counts in, and the day of the
+    /// month it's on.
+    Unit,
+    MonthDay,
+    /// Where a file's events go.
+    Into,
+    Zone,
+    Setting(Setting),
+}
+
+/// The day being picked.
+#[derive(Clone, Copy, PartialEq)]
+enum Picking {
+    First,
+    Last,
+    Until,
+}
+
+/// Something just done, not sent anywhere for as long as there's a toast to
+/// undo it.
+struct Undoable {
+    toast: ToastId,
+    what: Done,
+}
+
+enum Done {
+    /// An event as it was before, and as it was left: deleted, one of a
+    /// series gone, or an invitation declined.
+    Changed(Box<(Event, Option<Event>)>),
+    /// Events added out of a file.
+    Added(HashSet<EventId>),
+}
+
+impl Undoable {
+    fn is_about(&self, id: &EventId) -> bool {
+        match &self.what {
+            Done::Changed(event) => event.0.id == *id,
+            Done::Added(ids) => ids.contains(id),
+        }
+    }
+}
+
+/// Something open or closed, and where it opens from: kept once closed, to
+/// be drawn as it fades.
+struct Shown<T> {
+    what: Option<T>,
+    from: Bounds<Pixels>,
+    open: bool,
+}
+
+impl<T> Shown<T> {
+    fn new() -> Self {
+        Shown {
+            what: None,
+            from: Bounds::default(),
+            open: false,
+        }
+    }
+
+    fn show(&mut self, what: T, from: Bounds<Pixels>) {
+        *self = Shown {
+            what: Some(what),
+            from,
+            open: true,
+        };
+    }
+}
+
+/// The events and the calendars they're in, which say how they look.
+type Listed = (Rc<Vec<Entry>>, Vec<Source>);
+
+pub struct Diary {
+    /// All there is. What's below it is made from it, by `list`.
+    book: Book,
+    kept: Kept,
+    tasks: Option<Sender<Task>>,
+    asks: Option<Sender<Ask>>,
+    online: accounts::Online,
+    settings: Settings,
+    settings_page: Page,
+    settings_scroll: ScrollHandle,
+    /// The reader's zone.
+    here: TimeZone,
+    sources: Vec<Source>,
+    /// The days series are worked out for.
+    reach: (Date, Date),
+    /// What each time an event happens is called, for as long as the window
+    /// is open.
+    numbers: HashMap<(EventId, DateTime), usize>,
+    /// Every event, and series within reach. Shared with what was drawn from them, so changing one makes a new
+    /// list, told apart at a glance.
+    entries: Rc<Vec<Entry>>,
+    /// Them as the views draw them, and what they were made from.
+    events: RefCell<Option<(Listed, Rc<[CalendarEvent]>)>>,
+    now: DateTime,
+    /// Where the keyboard is in the events, and with it what's shown.
+    cursor: CalendarCursor,
+    view: View,
+    /// Whether the sidebar is out, once that's been said: until then it's
+    /// out where there's room.
+    flap: Option<bool>,
+    /// Whether the window is a phone's width, as last drawn.
+    phone: bool,
+    /// The first of the two days a phone shows, and the first row of the
+    /// months'.
+    from: Date,
+    top: Date,
+    /// Where the swipes have got to: through weeks, a phone's strip of
+    /// days, and a month's rows.
+    hours: PagerState,
+    strip: PagerState,
+    rows: PagerState,
+    /// The month the sidebar's days have got to, looking ahead of what the
+    /// events show.
+    browsing: Option<Date>,
+    card: Shown<Card>,
+    /// The event being written: a new one, or a change to one. It's kept once
+    /// it's left, to be drawn as it fades and to go back to.
+    draft: Option<Draft>,
+    /// The toast that goes back to it.
+    left: Option<ToastId>,
+    /// Where the button that adds one is drawn.
+    plus: Rc<Cell<Bounds<Pixels>>>,
+    open: Option<Open>,
+    dialog: Presence<Open>,
+    /// What iCloud had other ideas about, and what can be undone.
+    toasts: Entity<Toasts>,
+    done: Option<Undoable>,
+    choosing: Shown<Choice>,
+    /// Why what was written couldn't be kept.
+    refused: Option<String>,
+    /// The day being picked, and where its month has got to.
+    picking: Shown<Picking>,
+    picked: Date,
+    /// The calendar being made, as far as it's got.
+    making: Option<accounts::Making>,
+    /// A file to open once there's somewhere to put what's in it, and one
+    /// that's open.
+    file: Option<PathBuf>,
+    importing: Option<files::Importing>,
+    /// Those times an event the reader's been asked to and not answered next
+    /// happens, by when.
+    waiting: Vec<usize>,
+    /// The name of the calendar being made, or of the one whose card is open,
+    /// and the one that may be deleted.
+    naming: Entity<TextInput>,
+    deleting: Option<CalendarId>,
+    /// The calendar whose card is open, the colour as the sliders
+    /// have it, and whether they're out.
+    colouring: Option<usize>,
+    colour: Hsla,
+    mixing: bool,
+    searching: bool,
+    search: Entity<TextInput>,
+    scroll: ScrollHandle,
+    bar: ScrollBar,
+    list_scroll: ScrollHandle,
+    list_bar: ScrollBar,
+    side_scroll: ScrollHandle,
+    side_bar: ScrollBar,
+    page: FocusHandle,
+    days: FocusHandle,
+    /// What gets the keyboard back when a dialog closes.
+    back: Option<FocusHandle>,
+    ring: Ring,
+}
+
+/// The time by a clock in `zone`.
+fn time_in(zone: &TimeZone) -> DateTime {
+    jiff::Timestamp::now()
+        .to_zoned_datetime(zone.clone())
+        .datetime()
+}
+
+fn plus(date: Date, days: i32) -> Date {
+    date.saturating_add(jiff::Span::new().days(days))
+}
+
+/// How many days on from `from` `to` is.
+fn days_on(from: Date, to: Date) -> i32 {
+    from.duration_until(to).as_hours() as i32 / 24
+}
+
+impl Diary {
+    /// Opens on `view`, or without one on what's set, and then on the events
+    /// in `file`.
+    pub fn new(
+        from: From,
+        view: Option<View>,
+        file: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let page = cx.focus_handle();
+        page.focus(window);
+        let search = cx.new(|cx| TextInput::new("", "Search events", cx));
+        cx.subscribe_in(&search, window, |diary, field, event, window, cx| {
+            // Escape empties the search, then closes it.
+            if *event == TextInputEvent::Cancelled && search::escape(field, cx) {
+                diary.searching = false;
+                window.focus(&diary.page);
+            }
+            cx.notify();
+        })
+        .detach();
+        cx.observe(&search, |_, _, cx| cx.notify()).detach();
+        let scroll = ScrollHandle::new();
+        WeekView::scroll_to(&scroll, Time::constant(7, 0, 0, 0));
+        let ring = Ring::default();
+        ring.follow_focus(true);
+        let here = TimeZone::system();
+        let naming = Self::naming_field(window, cx);
+        let (kept, tasks, asks, now) = match from {
+            From::Sample => (Kept::Sample, None, None, sample::NOW),
+            From::Kept {
+                tasks,
+                news,
+                asks,
+                heard,
+            } => {
+                Self::hear(news, view.is_none(), window, cx);
+                Self::hear_online(heard, window, cx);
+                Self::watch_clock(window, cx);
+                (Kept::Opening, Some(tasks), Some(asks), time_in(&here))
+            }
+        };
+        let today = now.date();
+        let toasts = cx.new(|_| Toasts::new(Duration::from_secs(8)));
+        cx.observe(&toasts, |diary, toasts, cx| {
+            let showing = toasts.read(cx).current().map(|(id, _)| id);
+            let gone = |done: &mut Undoable| Some(done.toast) != showing;
+            if diary.done.take_if(gone).is_some() {
+                diary.send_changes();
+            }
+        })
+        .detach();
+        let mut diary = Diary {
+            book: Book::default(),
+            kept,
+            tasks,
+            asks,
+            online: accounts::Online::default(),
+            settings: Settings::default(),
+            settings_page: Page::General,
+            settings_scroll: ScrollHandle::new(),
+            here,
+            sources: Vec::new(),
+            reach: (today, today),
+            numbers: HashMap::new(),
+            entries: Rc::default(),
+            events: RefCell::default(),
+            now,
+            cursor: CalendarCursor::day(today),
+            view: view.unwrap_or(Settings::default().opens_on),
+            flap: None,
+            phone: false,
+            from: today,
+            top: today.first_of_month(),
+            hours: PagerState::default(),
+            strip: PagerState::default(),
+            rows: PagerState::rows(),
+            browsing: None,
+            card: Shown::new(),
+            draft: None,
+            left: None,
+            plus: Rc::default(),
+            open: None,
+            dialog: Presence::default(),
+            toasts,
+            done: None,
+            choosing: Shown::new(),
+            refused: None,
+            picking: Shown::new(),
+            picked: today,
+            naming,
+            deleting: None,
+            making: None,
+            file,
+            importing: None,
+            waiting: Vec::new(),
+            colouring: None,
+            colour: Hsla::default(),
+            mixing: false,
+            searching: false,
+            search,
+            scroll,
+            bar: ScrollBar::default(),
+            list_scroll: ScrollHandle::new(),
+            list_bar: ScrollBar::default(),
+            side_scroll: ScrollHandle::new(),
+            side_bar: ScrollBar::default(),
+            page,
+            days: cx.focus_handle(),
+            back: None,
+            ring,
+        };
+        if matches!(diary.kept, Kept::Sample) {
+            diary.book = sample::book();
+        }
+        diary.list();
+        if diary.can_set() {
+            diary.open_waiting_file(window, cx);
+        }
+        diary
+    }
+
+    /// Listens to how what's kept is doing, `opening` on the view that's set.
+    fn hear(
+        news: async_channel::Receiver<News>,
+        opening: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn_in(window, async move |diary, cx| {
+            while let Ok(news) = news.recv().await {
+                let heard = diary.update_in(cx, |diary, window, cx| {
+                    match news {
+                        News::Loaded(book, progress, settings) => {
+                            let accounts = book.accounts.clone();
+                            diary.ask(Ask::Start {
+                                accounts,
+                                progress,
+                                unsent: book.unsent.clone(),
+                            });
+                            diary.book = book;
+                            diary.kept = Kept::Saved;
+                            diary.settings = settings;
+                            if opening {
+                                diary.open_view(diary.settings.opens_on, diary.today());
+                            }
+                            diary.list();
+                            diary.open_waiting_file(window, cx);
+                        }
+                        News::Saved(true) => diary.kept = Kept::Saved,
+                        News::Saved(false) => diary.kept = Kept::Unsaved,
+                        News::Failed(error) => diary.kept = Kept::Failed(error),
+                    }
+                    cx.notify();
+                });
+                if heard.is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Keeps up with the time, and says what's coming.
+    fn watch_clock(window: &Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |diary, cx| {
+            loop {
+                cx.background_executor().timer(TICK).await;
+                let ticked = diary.update(cx, |diary, cx| {
+                    // Taken somewhere else, or the clocks changed.
+                    let here = TimeZone::system();
+                    let moved = here != diary.here;
+                    if moved {
+                        diary.here = here;
+                        diary.list();
+                    }
+                    let (since, now) = (diary.now, time_in(&diary.here));
+                    let minute = |at: DateTime| (at.date(), at.hour(), at.minute());
+                    if minute(since) == minute(now) && !moved {
+                        return;
+                    }
+                    diary.now = now;
+                    // Ticked or not, but nothing of a source that's hidden.
+                    let entries = diary.entries.iter();
+                    let entries = entries
+                        .filter(|one| !diary.sources[one.calendar].hidden && !one.declined());
+                    let due = reminders::due(entries, diary.settings.clock(), since, now);
+                    diary.waiting = diary.waiting_now();
+                    if !due.is_empty() && !moved {
+                        cx.background_executor()
+                            .spawn(reminders::show(due))
+                            .detach();
+                    }
+                    cx.notify();
+                });
+                if ticked.is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Lists the calendars and events again, from the book.
+    fn list(&mut self) {
+        let day = self.shown_day();
+        self.reach = (plus(day, -REACH), plus(day, REACH));
+        self.sources = self.sources_now();
+        // One that happens once is always there, to be found by a search.
+        let (from, to) = self.reach;
+        let mut all = self
+            .book
+            .between(Date::MIN, Date::MAX, &self.here, |event| {
+                event.repeat.is_none()
+            });
+        let series = self
+            .book
+            .between(from, to, &self.here, |event| event.repeat.is_some());
+        all.extend(series);
+        let places: HashMap<_, _> = self
+            .sources
+            .iter()
+            .enumerate()
+            .map(|(at, source)| (&source.id, at))
+            .collect();
+        let events = self.book.events.iter().filter_map(|event| {
+            // One whose calendar has gone can't be shown.
+            Some((&event.id, (event, *places.get(&event.calendar)?)))
+        });
+        let events: HashMap<_, _> = events.collect();
+        let entries = all.into_iter().filter_map(|one| {
+            let &(event, calendar) = events.get(&one.event)?;
+            let next = self.numbers.len();
+            let id = *self
+                .numbers
+                .entry((one.event.clone(), one.at))
+                .or_insert(next);
+            Some(Entry::of(id, one, event, calendar))
+        });
+        self.entries = Rc::new(entries.collect());
+        self.waiting = self.waiting_now();
+    }
+
+    fn sources_now(&self) -> Vec<Source> {
+        let calendars = self.book.calendars.iter();
+        calendars
+            .map(|calendar| Source::of(calendar, &self.settings))
+            .collect()
+    }
+
+    /// The day weeks start on.
+    fn starts(&self) -> Weekday {
+        self.settings.week_starts.day()
+    }
+
+    /// The first day of `date`'s week.
+    fn week_of(&self, date: Date) -> Date {
+        WeekView::start(date, self.starts())
+    }
+
+    /// The day that's shown, or one of them.
+    fn shown_day(&self) -> Date {
+        match self.view {
+            View::Month => self.top,
+            View::Week if self.phone => self.from,
+            _ => self.cursor.date,
+        }
+    }
+
+    /// Works series out further, if what's shown is near the end of them.
+    fn reach_on(&mut self) {
+        let (day, (from, to)) = (self.shown_day(), self.reach);
+        if day < plus(from, NEAR) || day > plus(to, -NEAR) {
+            self.list();
+        }
+    }
+
+    fn send(&self, task: Task) {
+        if let Some(tasks) = &self.tasks {
+            // Gone only if it couldn't be opened, which is said already.
+            let _ = tasks.send(task);
+        }
+    }
+
+    /// Has what the reader changed kept, and sent where it's kept online.
+    fn changed(&self, changes: Vec<Change>) {
+        self.send(Task::Events(changes, self.book.unsent.clone()));
+        self.send_changes();
+    }
+
+    /// Has all that's to be sent online sent, but for what was only just
+    /// done and can be undone: undone before it's gone there, nothing of it is lost.
+    fn send_changes(&self) {
+        let unsent = self.book.unsent.iter();
+        let unsent = unsent.filter(|one| {
+            let done = self.done.as_ref();
+            !done.is_some_and(|done| done.is_about(&one.id))
+        });
+        self.ask(Ask::Send(unsent.cloned().collect()));
+    }
+
+    /// Shows a calendar, or puts it away.
+    fn show_source(&mut self, at: usize, shown: bool) {
+        if self.book.calendars[at].shown != shown {
+            self.book.calendars[at].shown = shown;
+            self.calendars_changed();
+        }
+    }
+
+    fn calendars_changed(&mut self) {
+        self.sources = self.sources_now();
+        self.send(Task::Calendars(self.book.calendars.clone()));
+    }
+
+    /// Lists everything again after calendars came or went, with what was
+    /// about one of them still about the same one.
+    fn relist(&mut self) {
+        let was: Vec<_> = self.sources.iter().map(|one| one.id.clone()).collect();
+        self.list();
+        let now = |at: usize| {
+            self.sources
+                .iter()
+                .position(|one| was.get(at) == Some(&one.id))
+        };
+        self.colouring = self.colouring.and_then(now);
+        let own = self.sources.iter().position(Source::takes_events);
+        // With nowhere left for it there's no adding it.
+        self.importing = self.importing.take().and_then(|mut file| {
+            file.into = now(file.into).or(own)?;
+            Some(file)
+        });
+        self.draft = self.draft.take().and_then(|mut draft| {
+            draft.calendar = now(draft.calendar).or(own)?;
+            Some(draft)
+        });
+    }
+
+    /// A handler that changes the diary.
+    fn on<E: 'static, F: Fn(&mut Diary, &E) + 'static>(
+        cx: &Context<Self>,
+        change: F,
+    ) -> impl Fn(&E, &mut Window, &mut App) + use<E, F> + 'static {
+        let diary = cx.entity().downgrade();
+        move |event, _, cx| {
+            let _ = diary.update(cx, |diary, cx| {
+                change(diary, event);
+                cx.notify();
+            });
+        }
+    }
+
+    /// One that needs the window too, given nothing.
+    fn act<F: Fn(&mut Diary, &mut Window, &mut Context<Diary>) + 'static>(
+        cx: &Context<Self>,
+        act: F,
+    ) -> impl Fn(&mut Window, &mut App) + use<F> + 'static {
+        let diary = cx.entity().downgrade();
+        move |window, cx| {
+            let _ = diary.update(cx, |diary, cx| {
+                act(diary, window, cx);
+                cx.notify();
+            });
+        }
+    }
+
+    fn today(&self) -> Date {
+        self.now.date()
+    }
+
+    /// Moves the cursor, and what's shown to where it is, sliding there.
+    fn move_to(&mut self, at: &CalendarCursor) {
+        let from = match (self.from..=plus(self.from, 1)).contains(&at.date) {
+            true => self.from,
+            false => at.date,
+        };
+        self.place(at, from, self.top_for(at.date), None);
+    }
+
+    /// Puts the cursor `at` a day, with a phone's two days `from` another.
+    /// What was `swiped` there is in its place already: the rest slides.
+    fn place(&mut self, at: &CalendarCursor, from: Date, top: Date, swiped: Option<Swiped>) {
+        let (old, old_from, old_top) = (self.cursor.date, self.from, self.top);
+        self.cursor = at.clone();
+        self.from = from;
+        self.browsing = None;
+        self.top = top;
+        // Further off than a week it's a week they slide by: enough to say
+        // which way.
+        let hours = match self.phone {
+            true => days_on(old_from, from).clamp(-7, 7),
+            false => days_on(self.week_of(old), self.week_of(at.date)).signum(),
+        };
+        let strip = days_on(self.week_of(old_from), self.week_of(from)).signum();
+        let rows = MonthView::rows_between(old_top, self.top, self.starts());
+        if hours != 0 && swiped != Some(Swiped::Hours) {
+            self.hours.slide_through(hours);
+        }
+        if strip != 0 && swiped != Some(Swiped::Strip) {
+            self.strip.slide(strip);
+        }
+        if rows != 0 {
+            self.rows.slide(rows);
+        }
+    }
+
+    /// Goes on by a swipe over the hours: by weeks, or on a phone by days.
+    fn turn_hours(&mut self, days: i32) {
+        let (date, from) = (plus(self.cursor.date, days), plus(self.from, days));
+        let from = if self.phone { from } else { date };
+        let top = self.top_for(date);
+        self.place(&CalendarCursor::day(date), from, top, Some(Swiped::Hours));
+    }
+
+    /// Goes on by a swipe over a phone's strip: a week.
+    fn turn_strip(&mut self, by: i32) {
+        let (date, from) = (plus(self.cursor.date, by * 7), plus(self.from, by * 7));
+        let top = self.top_for(date);
+        self.place(&CalendarCursor::day(date), from, top, Some(Swiped::Strip));
+    }
+
+    /// The first row a month shows with `date` in sight: the one it does
+    /// already, or its month's.
+    fn top_for(&self, date: Date) -> Date {
+        match MonthView::shows(self.top, date, self.starts()) {
+            true => self.top,
+            false => date.first_of_month(),
+        }
+    }
+
+    /// To a day, and its month: chosen from outside what's shown.
+    fn go_to(&mut self, date: Date) {
+        let top = date.first_of_month();
+        self.place(&CalendarCursor::day(date), date, top, None);
+        self.list_scroll.set_offset(skaera::point(px(0.), px(0.)));
+    }
+
+    fn show_view(&mut self, view: View) {
+        // From a month looked through without choosing a day, that month.
+        let date = match self.view {
+            View::Month if !MonthView::shows(self.top, self.cursor.date, self.starts()) => {
+                MonthView::month_from(self.top, self.starts()).first_of_month()
+            }
+            _ => self.cursor.date,
+        };
+        self.open_view(view, date);
+    }
+
+    /// Another view, there at once: there's nothing to slide from.
+    fn open_view(&mut self, view: View, date: Date) {
+        self.view = view;
+        self.go_to(date);
+        for pager in [&self.hours, &self.strip, &self.rows] {
+            pager.rest();
+        }
+    }
+
+    /// Goes on or back by what's shown: a month, or a week's days.
+    fn step(&mut self, by: i32) {
+        let date = self.cursor.date;
+        self.go_to(match self.view {
+            View::Week => plus(date, by * 7),
+            View::Month => MonthView::month_from(self.top, self.starts())
+                .first_of_month()
+                .saturating_add(jiff::Span::new().months(by)),
+            View::Agenda => date
+                .first_of_month()
+                .saturating_add(jiff::Span::new().months(by)),
+        });
+    }
+
+    /// The days a week view shows: a phone has the width for two.
+    fn week(&self, room: Room) -> (Date, usize) {
+        match room {
+            Room::Phone => (self.from, 2),
+            _ => (self.week_of(self.cursor.date), 7),
+        }
+    }
+
+    fn flap_out(&self, room: Room) -> bool {
+        self.flap.unwrap_or(room == Room::Wide)
+    }
+
+    fn entry(&self, id: usize) -> Option<&Entry> {
+        self.entries.iter().find(|entry| entry.id == id)
+    }
+
+    fn listed_from(&self) -> Listed {
+        (self.entries.clone(), self.sources.clone())
+    }
+
+    /// The events shown, as the views draw them.
+    fn events(&self) -> Rc<[CalendarEvent]> {
+        let from = self.listed_from();
+        let mut made = self.events.borrow_mut();
+        if let Some((before, events)) = &*made
+            && *before == from
+        {
+            return events.clone();
+        }
+        let (first, last) = self.reach;
+        let events = self.shown().filter(|entry| {
+            let days = entry.days();
+            days.0 <= last && days.1 >= first
+        });
+        let events = events.map(|entry| entry.event(&self.sources)).collect();
+        let (_, events) = made.insert((from, events));
+        events.clone()
+    }
+
+    /// The events of the calendars that are seen, but for those the reader
+    /// isn't going to.
+    fn shown(&self) -> impl Iterator<Item = &Entry> {
+        self.entries
+            .iter()
+            .filter(|entry| self.sources[entry.calendar].seen() && !entry.declined())
+    }
+
+    fn see(&mut self, id: usize, from: Bounds<Pixels>) {
+        match self.phone {
+            true => self.show_dialog(Open::Event(id)),
+            false => self.card.show(Card::Event(id), from),
+        }
+    }
+
+    /// Starts adding an event at `start`, in a card by `from`.
+    fn add(
+        &mut self,
+        start: DateTime,
+        from: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // With none to put it in there's nowhere to put it, so that's first:
+        // making one, or having those that are hidden back.
+        let Some(calendar) = self.new_in() else {
+            if self.can_set() {
+                match self.sources.iter().any(|source| source.writable) {
+                    true => self.show_settings(Page::Sources),
+                    false => self.new_calendar(Group::Mine, cx),
+                }
+                cx.notify();
+            }
+            return;
+        };
+        let draft = Draft::new(start, self.zone_here(), calendar, &self.settings, cx);
+        self.write(draft, from, window, cx);
+    }
+
+    /// Opens what's to be written: in a card by `from`, or a phone's sheet.
+    fn write(
+        &mut self,
+        draft: Draft,
+        from: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.watch(&draft, window, cx);
+        self.refused = None;
+        if let Some(left) = self.left.take() {
+            self.toasts
+                .update(cx, |toasts, cx| toasts.dismiss(left, cx));
+        }
+        if self.phone {
+            self.show_dialog(Open::Draft);
+        } else {
+            // One that's open already won't look for its first field again.
+            if self.card.open {
+                window.focus(&draft.title.focus_handle(cx));
+            }
+            self.card.show(Card::Draft, from);
+        }
+        self.draft = Some(draft);
+        cx.notify();
+    }
+
+    /// Goes back to what was being written, with all of it as it was left.
+    fn write_on(&mut self, window: &mut Window) {
+        if self.draft.is_none() {
+            return;
+        }
+        if self.phone {
+            self.show_dialog(Open::Draft);
+        } else {
+            self.close_dialog(window);
+            // For the keyboard to go back to once the card's closed.
+            window.focus(&self.page);
+            self.card.what = Some(Card::Draft);
+            self.card.open = true;
+        }
+    }
+
+    /// Closed without being kept, it can be gone back to for a few seconds.
+    fn leave_draft(&mut self, cx: &mut Context<Self>) {
+        let Some(draft) = self.draft.as_ref().filter(|draft| draft.is_changed(cx)) else {
+            return;
+        };
+        let title = match draft.id {
+            Some(id) => {
+                let was = self.entry(id).map(|entry| entry.title.clone());
+                format!("“{}” wasn’t changed", was.unwrap_or_default())
+            }
+            None => format!("“{}” wasn’t added", draft.name(cx)),
+        };
+        let toast = Toast::new(title).action("write-on", "Continue");
+        self.left = Some(self.toasts.update(cx, |toasts, cx| toasts.push(toast, cx)));
+        cx.notify();
+    }
+
+    /// Adds one on the day the cursor is on, from the next full hour, or in
+    /// the night from the morning.
+    fn add_that_day(&mut self, from: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let (chosen, shown) = (self.cursor.date, self.month_shown());
+        let date = match self.view {
+            // Unless it's been scrolled away from.
+            View::Month if (chosen.year(), chosen.month()) != (shown.year(), shown.month()) => {
+                shown.first_of_month()
+            }
+            View::Week if self.phone && !(self.from..=plus(self.from, 1)).contains(&chosen) => {
+                self.from
+            }
+            _ => chosen,
+        };
+        let hour = (self.now.hour() + 1).clamp(8, 23);
+        self.show_hour(hour);
+        self.add(date.at(hour, 0, 0, 0), from, window, cx);
+    }
+
+    /// Scrolls the day, if need be, for the hour from `hour` to be seen.
+    fn show_hour(&self, hour: i8) {
+        let seen = self.scroll.bounds().size.height;
+        let all = seen + self.scroll.max_offset().height;
+        if seen <= px(0.) {
+            return;
+        }
+        let from = -self.scroll.offset().y / all * 24.;
+        let to = from + seen / all * 24.;
+        let hour_from = f32::from(hour);
+        if hour_from < from || hour_from + 1. > to {
+            WeekView::scroll_to(&self.scroll, Time::constant(hour - 1, 0, 0, 0));
+        }
+    }
+
+    /// The same, from the button for it.
+    fn add_one(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.add_that_day(self.plus.get(), window, cx);
+    }
+
+    /// Draws again as `draft` is typed, and saves it on Enter (Ctrl+Enter in
+    /// its notes).
+    fn watch(&self, draft: &Draft, window: &mut Window, cx: &mut Context<Self>) {
+        let fields = [
+            &draft.title,
+            &draft.place,
+            &draft.notes,
+            &draft.from,
+            &draft.to,
+        ];
+        for field in fields {
+            cx.observe(field, |_, _, cx| cx.notify()).detach();
+            cx.subscribe_in(field, window, |diary, _, event, window, cx| {
+                if *event == TextInputEvent::Submitted {
+                    diary.save(window, cx);
+                }
+            })
+            .detach();
+        }
+    }
+
+    /// Changes an event, where its card is.
+    fn edit(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(entry) = self.entry(id) else {
+            return;
+        };
+        let draft = Draft::of(entry, self.zone_here(), self.settings.clock(), cx);
+        self.write(draft, self.card.from, window, cx);
+    }
+
+    fn show_dialog(&mut self, open: Open) {
+        self.back = Some(self.page.clone());
+        self.card.open = false;
+        self.open = Some(open);
+    }
+
+    fn close_dialog(&mut self, window: &mut Window) {
+        self.open = None;
+        self.choosing.open = false;
+        self.picking.open = false;
+        if let Some(back) = self.back.take() {
+            window.focus(&back);
+        }
+    }
+
+    /// Keeps the draft, once it makes sense: asking first how much of a
+    /// series it's for, if that isn't plain.
+    fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(draft) = &self.draft else {
+            return;
+        };
+        if draft.when(cx).is_err() {
+            return;
+        }
+        let (id, calendar, repeat) = (draft.id, draft.calendar, draft.repeat());
+        let came = draft.came.is_some();
+        let old = id.and_then(|id| self.entry(id));
+        // Another rule or calendar can only be the later ones' too.
+        let asks = old.is_some_and(|old| {
+            let same = came || old.repeat == repeat;
+            old.repeat.is_some() && same && old.calendar == calendar
+        });
+        match asks {
+            true => self.show_dialog(Open::Scope),
+            false => self.save_as(Scope::Later, window, cx),
+        }
+        cx.notify();
+    }
+
+    /// Keeps the draft for `scope` of a series, and goes to it.
+    fn save_as(&mut self, scope: Scope, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(draft) = &self.draft else {
+            return;
+        };
+        let Ok(when) = draft.when(cx) else {
+            return;
+        };
+        let (id, at, repeat) = (draft.id, draft.calendar, draft.repeat());
+        let (title, alert) = (draft.name(cx).to_string(), draft.alert);
+        let place = draft.place.read(cx).text().trim().to_owned();
+        let notes = draft.notes.read(cx).text().trim().to_owned();
+        let start = when.start();
+        let calendar = self.book.calendars[at].id.clone();
+        let old = id.and_then(|id| self.entry(id));
+        // One alone stays in its series, whatever day it's on.
+        let repeat = match (scope, old.and_then(|old| old.repeat.clone())) {
+            (Scope::This, Some(rule)) => Some(rule),
+            _ => repeat,
+        };
+        let old = old.map(|entry| entry.one.clone());
+        let kept = match &old {
+            Some(one) => {
+                let details = Details {
+                    title,
+                    when,
+                    place,
+                    notes,
+                    alert,
+                    ..one.details.clone()
+                };
+                self.book
+                    .change(one, scope, &calendar, details, repeat, &self.here)
+            }
+            None => {
+                let details = Details {
+                    title,
+                    when,
+                    place,
+                    notes,
+                    alert,
+                    tentative: false,
+                };
+                self.book.add(&calendar, details, repeat)
+            }
+        };
+        let (event, changes) = match kept {
+            Ok(kept) => kept,
+            Err(error) => {
+                self.refused = Some(error.to_string());
+                self.write_on(window);
+                cx.notify();
+                return;
+            }
+        };
+        self.changed(changes);
+        // One in a calendar that's hidden would seem to be lost.
+        self.show_source(at, true);
+        self.list();
+        // One changed alone is still where its rule had it.
+        let entry = self.entries.iter().filter(|entry| entry.one.event == event);
+        let entry = entry.min_by_key(|entry| {
+            let same = old.as_ref().is_some_and(|one| one.at == entry.one.at);
+            (entry.one.details.when.start() != start, !same)
+        });
+        if let Some((id, day)) = entry.map(|entry| (entry.id, entry.days().0)) {
+            self.move_to(&CalendarCursor::event(day, id.to_string()));
+        }
+        self.card.open = false;
+        if self.open.is_some() {
+            self.close_dialog(window);
+        }
+        cx.notify();
+    }
+
+    /// Deletes an event, asking first how much of a series. There's no
+    /// asking whether: it can be undone.
+    fn ask_or_delete(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
+        match self.entry(id).is_some_and(|entry| entry.repeat.is_some()) {
+            true => self.show_dialog(Open::Delete(id)),
+            false => {
+                self.delete(id, Scope::This, cx);
+                self.card.open = false;
+                match self.open {
+                    Some(_) => self.close_dialog(window),
+                    None => window.focus(&self.page),
+                }
+            }
+        }
+    }
+
+    fn delete(&mut self, id: usize, scope: Scope, cx: &mut Context<Self>) {
+        let Some(one) = self.entry(id).map(|entry| entry.one.clone()) else {
+            return;
+        };
+        let Some(before) = self.book.event(&one.event).cloned() else {
+            return;
+        };
+        match self.book.remove(&one, scope, &self.here) {
+            Ok(changes) => {
+                let after = self.book.event(&before.id).cloned();
+                let title = format!("“{}” deleted", one.details.title);
+                self.can_undo(title, Done::Changed(Box::new((before, after))), cx);
+                self.changed(changes);
+            }
+            Err(error) => log::warn!("Couldn’t delete: {error}"),
+        }
+        self.cursor.place = CalendarPlace::Day;
+        self.list();
+    }
+
+    /// Says what was just done, to be undone for as long as that's there.
+    /// Before it's sent.
+    fn can_undo(&mut self, title: String, what: Done, cx: &mut Context<Self>) {
+        let toast = Toast::new(title).action("undo", "Undo");
+        let toast = self.toasts.update(cx, |toasts, cx| toasts.push(toast, cx));
+        self.done = Some(Undoable { toast, what });
+    }
+
+    /// Has it be as it was before what was just done.
+    fn undo(&mut self, cx: &mut Context<Self>) {
+        let Some(done) = self.done.take() else {
+            return;
+        };
+        let changes = match &done.what {
+            Done::Changed(event) => self.book.undo(&event.0, event.1.as_ref()),
+            Done::Added(ids) => {
+                let ids: Vec<_> = ids.iter().cloned().collect();
+                self.book.take_back(&ids)
+            }
+        };
+        self.changed(changes);
+        self.toasts
+            .update(cx, |toasts, cx| toasts.dismiss(done.toast, cx));
+        self.list();
+        cx.notify();
+    }
+
+    /// The reader's zone by name, if it has one.
+    fn zone_here(&self) -> Option<String> {
+        self.here.iana_name().map(str::to_owned)
+    }
+
+    /// Opens an event, or on a day: from the month its week, from the week
+    /// a new event.
+    fn activate(&mut self, opened: &CalendarOpened, window: &mut Window, cx: &mut Context<Self>) {
+        match &opened.at.place {
+            CalendarPlace::Event(id) => {
+                if let Ok(id) = id.parse() {
+                    self.see(id, opened.bounds);
+                }
+            }
+            // Enter on a day; the pointer clicks the time instead.
+            _ if self.view == View::Week => {
+                if window.focus_visible() {
+                    self.add_that_day(opened.bounds, window, cx);
+                }
+            }
+            _ => {
+                self.open_view(View::Week, opened.at.date);
+            }
+        }
+        cx.notify();
+    }
+
+    fn keys(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let keys = &event.keystroke;
+        let modifiers = keys.modifiers;
+        // Tab goes between the sidebar, the header and the events.
+        if keys.key == "tab" && !modifiers.control && !modifiers.alt {
+            cx.stop_propagation();
+            match modifiers.shift {
+                true => window.focus_prev_section(),
+                false => window.focus_next_section(),
+            }
+            return;
+        }
+        // From anywhere, a dialog or a field too. What's changed is written
+        // before it's gone, and there's the one window to close.
+        let control = modifiers.control && !modifiers.alt && !modifiers.shift;
+        if control && matches!(keys.key.as_str(), "w" | "q") {
+            cx.stop_propagation();
+            cx.quit();
+            return;
+        }
+        if self.open == Some(Open::SignIn) && is_back_key(keys) {
+            self.show_sources();
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        if keys.key == "f9" && !modifiers.modified() && self.open.is_none() {
+            let room = Room::of(breakpoints::available_width(window));
+            self.flap = Some(!self.flap_out(room));
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        // Declining in the list of invitations leaves it open.
+        let answering = self.open == Some(Open::Invitations) && keys.key == "z";
+        if !modifiers.control || modifiers.alt || (self.open.is_some() && !answering) {
+            return;
+        }
+        match keys.key.as_str() {
+            "n" if !modifiers.shift => {
+                let writing = self.card.open && self.card.what == Some(Card::Draft);
+                if !writing {
+                    self.add_one(window, cx);
+                }
+            }
+            "f" => self.find(window, cx),
+            "t" => self.go_to(self.today()),
+            // One in a field is the field's own.
+            "z" if !modifiers.shift && self.done.is_some() => self.undo(cx),
+            "1" => self.show_view(View::Month),
+            "2" => self.show_view(View::Week),
+            "3" => self.show_view(View::Agenda),
+            "," if self.can_set() => self.show_settings(Page::General),
+            "?" | "/" => self.show_dialog(Open::Shortcuts),
+            _ => return,
+        }
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    /// Opens the search, or closes it from its own field.
+    fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.searching = !(self.searching && search::find_closes(&self.search, window, cx));
+        if self.searching {
+            window.focus(&self.search.focus_handle(cx));
+        } else {
+            self.search.update(cx, TextInput::clear);
+            window.focus(&self.page);
+        }
+    }
+}
