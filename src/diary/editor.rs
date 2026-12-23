@@ -330,7 +330,6 @@ impl Diary {
                 .size(ButtonSize::Icon)
                 .icon("window-close")
                 .label("Repeat without end")
-                .tooltip("Repeat without end")
                 .on_click(Self::on(cx, |diary, _| {
                     if let Some(draft) = &mut diary.draft {
                         (draft.until, draft.came) = (None, None);

@@ -142,6 +142,7 @@ enum Open {
     /// An event, where there's no room for a card beside it.
     Event(usize),
     Shortcuts,
+    About,
     NewCalendar,
     DeleteCalendar,
     Settings,
@@ -1257,13 +1258,6 @@ impl Diary {
             cx.notify();
             return;
         }
-        if keys.key == "f9" && !modifiers.modified() && self.open.is_none() {
-            let room = Room::of(breakpoints::available_width(window));
-            self.flap = Some(!self.flap_out(room));
-            cx.stop_propagation();
-            cx.notify();
-            return;
-        }
         // Declining in the list of invitations leaves it open.
         let answering = self.open == Some(Open::Invitations) && keys.key == "z";
         if !modifiers.control || modifiers.alt || (self.open.is_some() && !answering) {
@@ -1277,6 +1271,10 @@ impl Diary {
                 }
             }
             "f" => self.find(window, cx),
+            "b" => {
+                let room = Room::of(breakpoints::available_width(window));
+                self.flap = Some(!self.flap_out(room));
+            }
             "t" => self.go_to(self.today()),
             // One in a field is the field's own.
             "z" if !modifiers.shift && self.done.is_some() => self.undo(cx),
@@ -1291,14 +1289,63 @@ impl Diary {
         cx.notify();
     }
 
-    /// Opens the search, or closes it from its own field.
+    /// Ctrl+F: opens the search, or closes it from its own field.
     fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.searching = !(self.searching && search::find_closes(&self.search, window, cx));
-        if self.searching {
+        let closes = self.searching && search::find_closes(&self.search, window, cx);
+        self.set_searching(!closes, window, cx);
+    }
+
+    /// The search button: a press has taken the keyboard from the field, so
+    /// it goes by whether the search is open.
+    fn toggle_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_searching(!self.searching, window, cx);
+    }
+
+    fn set_searching(&mut self, searching: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.searching = searching;
+        if searching {
             window.focus(&self.search.focus_handle(cx));
         } else {
             self.search.update(cx, TextInput::clear);
             window.focus(&self.page);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use skaera::widgets::Style;
+    use skaera::{Modifiers, TestAppContext};
+
+    #[skaera::test]
+    fn the_search_button_closes_the_search_it_opened(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            cx.set_global(Style::for_scheme("Inter".into(), false, 0x3584e4));
+        });
+        let (diary, window) =
+            cx.add_window_view(|window, cx| Diary::new(From::Sample, None, None, window, cx));
+        window.run_until_parked();
+        let press = |window: &mut skaera::VisualTestContext| {
+            let at = window.debug_bounds("find").expect("its button").center();
+            window.simulate_click(at, Modifiers::default());
+            window.run_until_parked();
+            window.update(|_, cx| diary.read(cx).searching)
+        };
+        assert!(press(window));
+        window.simulate_input("swim");
+        assert!(!press(window), "pressed again, it closes");
+        window.update(|window, cx| {
+            let diary = diary.read(cx);
+            assert_eq!(diary.search.read(cx).text(), "");
+            assert!(diary.page.is_focused(window));
+        });
+        // Ctrl+F from outside the field goes to it, and from in it closes it.
+        assert!(press(window));
+        window.update(|window, cx| window.focus(&diary.read(cx).page));
+        for open in [true, false] {
+            window.simulate_keystrokes("ctrl-f");
+            assert_eq!(window.update(|_, cx| diary.read(cx).searching), open);
         }
     }
 }

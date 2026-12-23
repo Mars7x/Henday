@@ -33,11 +33,19 @@ use std::rc::Rc;
 /// What the desktop knows it by: its `.desktop` file's name.
 const APP_ID: &str = "io.github.Mars7x.Henday";
 
+/// Its own icon, for its About dialog.
+const APP_ICON: &str = "io.github.Mars7x.Henday.svg";
+
 /// Skaera's icons, some by the calendar's own names.
 struct Icons;
 
 impl AssetSource for Icons {
     fn load(&self, path: &str) -> skaera::Result<Option<Cow<'static, [u8]>>> {
+        if path == APP_ICON {
+            return Ok(Some(Cow::Borrowed(include_bytes!(
+                "../data/icons/hicolor/scalable/apps/io.github.Mars7x.Henday.svg"
+            ))));
+        }
         skaera::widgets::icons::Assets.load(match path {
             "clock" => "document-open-recent",
             "document-edit" => "pencil",

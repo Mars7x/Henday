@@ -79,12 +79,13 @@ impl Diary {
         )
     }
 
-    /// An icon alone in a header.
+    /// An icon alone in a header, its tooltip its label and the keys that do
+    /// the same.
     fn icon_button(
         &self,
         id: &'static str,
         icon: &'static str,
-        label: &'static str,
+        (label, keys): (&'static str, Option<&'static str>),
         style: &Style,
         cx: &Context<Self>,
         act: impl Fn(&mut Diary, &mut Window, &mut Context<Diary>) + 'static,
@@ -95,7 +96,7 @@ impl Diary {
             .size(ButtonSize::Icon)
             .icon(icon)
             .label(label)
-            .tooltip(label)
+            .when_some(keys, Button::shortcut)
             .on_click(move |_, window, cx| act(window, cx))
             .build(style);
         self.ring.control(button, id.into(), radius::BUTTON, cx)
@@ -110,7 +111,8 @@ impl Diary {
             (false, true) => ("next", "go-next", "Next week"),
             (false, false) => ("next", "go-next", "Next month"),
         };
-        self.icon_button(id, icon, label, style, cx, move |diary, _, _| {
+        let keys = Some(if by < 0 { "pageup" } else { "pagedown" });
+        self.icon_button(id, icon, (label, keys), style, cx, move |diary, _, _| {
             diary.step(by)
         })
     }
@@ -146,7 +148,19 @@ impl Diary {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> HeaderBar {
-        let search = self.icon_button("find", "system-search", "Search", style, cx, Self::find);
+        // Lit while the search is open; another press closes it.
+        let act = Self::act(cx, Self::toggle_search);
+        let search = Button::new("find")
+            .flat()
+            .size(ButtonSize::Icon)
+            .icon("system-search")
+            .label("Search")
+            .shortcut("ctrl-f")
+            .chosen(self.searching)
+            .on_click(move |_, window, cx| act(window, cx))
+            .build(style)
+            .debug_selector(|| "find".into());
+        let search = self.ring.control(search, "find".into(), radius::BUTTON, cx);
         // Where there's a calendar that could be added to.
         let add = self.can_set().then(|| {
             let act = Self::act(cx, Self::add_one);
@@ -154,8 +168,8 @@ impl Diary {
                 .flat()
                 .size(ButtonSize::Icon)
                 .icon("list-add")
-                .label("Add an event")
-                .tooltip("Add an event")
+                .label("Add event")
+                .shortcut("ctrl-n")
                 .chosen(self.adding_from_button())
                 .on_click(move |_, window, cx| act(window, cx))
                 .build(style);
@@ -174,7 +188,14 @@ impl Diary {
                 true => "Calendars",
                 false => "Calendars, with invitations to answer",
             };
-            let button = self.icon_button("calendars", "calendars", label, style, cx, calendars);
+            let button = self.icon_button(
+                "calendars",
+                "calendars",
+                (label, None),
+                style,
+                cx,
+                calendars,
+            );
             let marked = div()
                 .relative()
                 .child(button)
@@ -200,6 +221,7 @@ impl Diary {
             .icon("sidebar-show")
             .label("Sidebar")
             .tooltip(if out { "Hide sidebar" } else { "Show sidebar" })
+            .shortcut("ctrl-b")
             .chosen(out)
             .on_click(move |_, window, cx| act(window, cx))
             .build(style);
@@ -289,13 +311,16 @@ impl Diary {
             .on_activate(Self::act(cx, |diary, _, _| {
                 diary.show_dialog(Open::Shortcuts)
             }));
+        let about = MenuItem::new("menu-about", "About Henday")
+            .on_activate(Self::act(cx, |diary, _, _| diary.show_dialog(Open::About)));
         let menu = Menu::new()
             .items(import)
-            .items(self.can_set().then_some(settings))
-            .item(shortcuts);
+            .item(shortcuts)
+            .item(about)
+            .items(self.can_set().then_some(settings));
         MenuButton::new("main-menu")
             .icon("open-menu")
-            .label("Main menu")
+            .label("Menu")
             .menu(menu)
             .focus_ring(&self.ring)
             .build(style, window, cx)
@@ -321,7 +346,7 @@ impl Diary {
                 Group::Mine => Some(self.icon_button(
                     "new-calendar",
                     "list-add",
-                    "New calendar",
+                    ("New calendar", None),
                     style,
                     cx,
                     |diary, _, cx| diary.new_calendar(Group::Mine, cx),
@@ -329,7 +354,7 @@ impl Diary {
                 Group::ICloud if self.can_change_online() => Some(self.icon_button(
                     "new-icloud-calendar",
                     "list-add",
-                    "New iCloud calendar",
+                    ("New iCloud calendar", None),
                     style,
                     cx,
                     |diary, _, cx| diary.new_calendar(Group::ICloud, cx),
