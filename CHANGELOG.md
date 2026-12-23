@@ -7,9 +7,11 @@ What changed in Henday, newest first.
 ### The window
 
 - About Henday, in the main menu.
+- A new app icon: a brown hen, its page showing today in red.
 - The magnifying glass closes search as well as opening it.
 - Every button says what it does, and its keys, when you rest the pointer on it.
-- New icons, shared with Aera and Skiff.
+- Menus are frosted glass, with what's under them showing through.
+- New icons, shared with Jellyfiche and Skiff.
 - Settings and signing in to iCloud fade from one to the other, as pages do in
   the other apps.
 
