@@ -2,7 +2,7 @@
   <title>Henday</title>
   <!-- A calendar that's a chestnut hen: its red comb tucks behind the body, and
        its beak sits over a page of days with today in red. Each part has a darker
-       copy of its own colour just below it, as Jellyfiche's and Skiff's icons do. -->
+       copy of its own colour just below it, as Jellyfiche's and Cubby's icons do. -->
   <defs>
   <linearGradient id="b" gradientUnits="userSpaceOnUse" x1="0" y1="36" x2="0" y2="112">
   <stop offset="0" stop-color="#c97f56"/>
