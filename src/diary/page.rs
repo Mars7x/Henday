@@ -9,7 +9,7 @@ use skaera::widgets::calendar::{Date, DateTime};
 use skaera::widgets::dialog::content_palette;
 use skaera::widgets::icons::icon;
 use skaera::widgets::menu::Align;
-use skaera::widgets::motion;
+use skaera::widgets::motion::{self, reveal_still};
 use skaera::widgets::navigation::{breakpoints, page_title};
 use skaera::widgets::style::{radius, space, text};
 use skaera::widgets::toast::ToastAction;
@@ -506,7 +506,13 @@ impl Diary {
     }
 
     /// A calendar: whether it's shown, and at its end what opens its colour.
-    fn source(&self, at: usize, style: &Style, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn source(
+        &self,
+        at: usize,
+        style: &Style,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let source = &self.sources[at];
         let raised = content_palette(style);
         let open = self.colouring == Some(at);
@@ -548,16 +554,23 @@ impl Diary {
             .build(style, window, cx);
         // Over the row's end, a control of its own: there while the pointer or
         // the keyboard is, and always where there's no pointer.
-        let group = SharedString::from(format!("calendar-{at}"));
         let button = self
             .ring
             .existing(&ElementId::Name(format!("colour-{at}").into()));
         let on_it =
             window.focus_visible() && button.is_some_and(|button| button.is_focused(window));
-        let seen = self.phone || open || on_it;
+        let seen = self.phone || open || on_it || self.over_source == Some(at);
         div()
+            .id(SharedString::from(format!("calendar-{at}")))
             .relative()
-            .group(group.clone())
+            .on_hover(cx.listener(move |diary, &over: &bool, _, cx| {
+                if over {
+                    diary.over_source = Some(at);
+                } else if diary.over_source == Some(at) {
+                    diary.over_source = None;
+                }
+                cx.notify();
+            }))
             .child(
                 CheckButton::new(format!("show-{at}"), source.shown)
                     .label(source.name.clone())
@@ -577,10 +590,14 @@ impl Diary {
                     .flex()
                     .items_center()
                     .text_color(style.muted)
-                    .when(!seen, |end| {
-                        end.opacity(0.).group_hover(group, |end| end.opacity(1.))
-                    })
-                    .child(colour),
+                    .child(
+                        reveal_still(
+                            SharedString::from(format!("calendar-{at}-end")),
+                            seen,
+                            colour,
+                        )
+                        .reachable(),
+                    ),
             )
     }
 

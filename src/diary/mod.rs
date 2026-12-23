@@ -323,6 +323,8 @@ pub struct Diary {
     /// The calendar whose card is open, the colour as the sliders
     /// have it, and whether they're out.
     colouring: Option<usize>,
+    /// The calendar the pointer is on, whose colour shows.
+    over_source: Option<usize>,
     colour: Hsla,
     mixing: bool,
     searching: bool,
@@ -475,6 +477,7 @@ impl Diary {
             importing: None,
             waiting: Vec::new(),
             colouring: None,
+            over_source: None,
             colour: Hsla::default(),
             mixing: false,
             searching: false,
