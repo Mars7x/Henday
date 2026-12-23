@@ -10,6 +10,8 @@ What changed in Henday, newest first.
 - A new app icon: a brown hen, its page showing today in red.
 - The magnifying glass closes search as well as opening it.
 - Every button says what it does, and its keys, when you rest the pointer on it.
+- The chosen toggle or tab slides to the next one, and every highlight fades in and
+  out.
 - Menus are frosted glass, with what's under them showing through.
 - The accent keeps the hue you chose on your desktop. Yellow used to come out
   green.
