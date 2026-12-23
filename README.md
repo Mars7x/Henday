@@ -16,7 +16,7 @@ toolkit, and runs on Linux with Wayland.
 
 ## Features
 
-- Month, week and agenda views you can swipe or scroll through without end
+- Month, week and agenda views
 - iCloud calendars you can read and change
 - Calendars of your own, with no account needed
 - Works offline, and sends your changes when you're back online
@@ -26,7 +26,6 @@ toolkit, and runs on Linux with Wayland.
 - Invitations you can accept or decline
 - Search by title, place or notes
 - Importing and exporting calendar files (`.ics`)
-- Light and dark styles that follow your desktop
 
 ## Install
 
