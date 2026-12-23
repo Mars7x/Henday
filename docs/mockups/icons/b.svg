@@ -1,4 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
-  <title>Calendar</title>
-  <rect x="10" y="22" width="108" height="96" rx="18" fill="#9d9da8" /><rect x="10" y="16" width="108" height="96" rx="18" fill="#e6e6ec" /><circle cx="31" cy="40" r="6" fill="#77777f"/><circle cx="53" cy="40" r="6" fill="#77777f"/><circle cx="75" cy="40" r="6" fill="#77777f"/><circle cx="97" cy="40" r="6" fill="#b3b3bd"/><circle cx="31" cy="64" r="6" fill="#77777f"/><circle cx="53" cy="64" r="6" fill="#77777f"/><circle cx="97" cy="64" r="6" fill="#b3b3bd"/><circle cx="31" cy="88" r="6" fill="#77777f"/><circle cx="53" cy="88" r="6" fill="#77777f"/><circle cx="75" cy="88" r="6" fill="#77777f"/><circle cx="97" cy="88" r="6" fill="#b3b3bd"/><circle cx="75" cy="66.5" r="13.5" fill="#9c2029"/><circle cx="75" cy="63" r="13.5" fill="#e5414b"/>
-</svg>

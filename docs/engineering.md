@@ -1,104 +1,140 @@
 # Engineering
 
-How Henday is built, tested and put together.
+How to build, test and change Henday, and how it works inside.
 
 ## Building and testing
 
-The Flatpak is the only way Henday is installed
-([README](../README.md#install)). To work on it you can also run it straight
-from the checkout. You need [Rust](https://rustup.rs) (`rust-toolchain.toml`
-picks the version), a C compiler for the SQLite and the TLS that are built in,
-and Skaera in `../skaera`.
+You need [Rust](https://rustup.rs), a C compiler (for SQLite and encryption),
+and Skaera in `../skaera`. `rust-toolchain.toml` picks the Rust version.
 
-```sh
-cargo run -- --sample                    # a made-up December, kept nowhere
-cargo run -- week                        # opens on week, month or agenda
-cargo run -- trip.ics                    # shows what's in a file, to be added
-cargo test --workspace --locked -j2      # everything
-cargo clippy --workspace --all-targets --locked -- -D warnings
-```
+| Command | What it does |
+| --- | --- |
+| `cargo run -- --sample` | Opens Henday with made-up events, and saves nothing |
+| `cargo run -- week` | Opens on `week`, `month` or `agenda` |
+| `cargo run -- trip.ics` | Opens a calendar file to import |
+| `cargo test --workspace --locked` | Runs every test |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | Checks the code |
+| `scripts/install-flatpak.sh` | Builds and installs the Flatpak |
 
-Without `--sample` it's a real calendar, in `$XDG_DATA_HOME/henday/calendar.db`,
-apart from the Flatpak's. No test touches the network, your keyring or your
-calendar.
+Without `--sample`, a copy run this way keeps its calendar in
+`~/.local/share/henday/calendar.db`, apart from the installed app's.
 
-After changing `Cargo.lock`, run `python3 scripts/sync-cargo-sources.py`: the
-Flatpak builds offline from `packaging/flatpak/cargo-sources.json`. It builds
-from the working trees of this repository and of `../skaera`, so uncommitted
-changes are included.
+The tests never use the network, your keyring or your calendar.
 
-### iCloud without an account
+### Try iCloud without an account
 
-There's a made-up server, which debug builds can be sent to. It prints what to
-sign in with.
+A made-up iCloud server comes with the code. It prints what to sign in with.
+Only debug builds can use it.
 
 ```sh
 cargo run -p henday-icloud --example server
-CALENDAR_ICLOUD=http://127.0.0.1:8099 cargo run     # in another terminal
 ```
 
-## How the code is split
+Then, in another terminal:
 
-- `crates/henday-core`: what a calendar is, with no window and no provider.
-  `event` is what's kept, `repeat` a rule (RFC 5545, as text), `occurrences`
-  works out when an event happens, `book` adds, changes and removes, `unsent` is
-  what's yet to be sent, and `store` keeps it all in SQLite.
-- `crates/henday-icloud`: the provider. `client` asks what's changed, `read`
-  makes the core's events out of iCalendar, `send` sends a change and `write`
-  puts it in an event's file, `guests` is who's asked and what they say, and
-  `files` reads and writes whole calendars. Another provider would be another
-  crate like it.
-- `src/keep.rs`: the only thing that touches the disk, on a thread of its own.
-- `src/online.rs`: the only thing that touches the network, on another, with
-  passwords from `src/secrets.rs`.
-- `src/settings.rs`: what's chosen in Settings, and its words.
-- `src/entries.rs`: the events as the window shows them, and their words.
-- `src/diary/`: the window. `mod` is what it knows and what changes it, `page`
-  what it looks like, `cards` what opens over it, `accounts` the calendars
-  themselves and signing in, `editor` writing an event, `invitations` being
-  asked to things, `files` importing and exporting, `settings` the Settings
-  dialog, `draft` an event being edited.
-- `docs/`: the first design audit, and the mockups each choice was made from.
-- `src/reminders.rs`: alerts, through the desktop's notification portal.
+```sh
+CALENDAR_ICLOUD=http://127.0.0.1:8099 cargo run
+```
+
+### The Flatpak
+
+The Flatpak is built from this folder and `../skaera` as they are, including
+changes that aren't committed. It builds offline, so run this after
+`Cargo.lock` changes:
+
+```sh
+python3 scripts/sync-cargo-sources.py
+```
+
+## How the code is organised
+
+| Part | What it does |
+| --- | --- |
+| `crates/henday-core` | Events, repeats, time zones and the database. It has no window and no network. |
+| `crates/henday-icloud` | Talks to iCloud, and reads and writes calendar files |
+| `src/diary/` | The window and everything in it |
+| `src/entries.rs` | Events as the window shows them, and their words |
+| `src/settings.rs` | The choices in Settings |
+| `src/keep.rs` | Saving, on a thread of its own. Nothing else touches the disk. |
+| `src/online.rs` | Syncing, on another thread. Nothing else uses the network. |
+| `src/secrets.rs` | The password, in the desktop's keyring |
+| `src/reminders.rs` | Alerts, as desktop notifications |
+
+Another online calendar would be a crate beside `henday-icloud`. The core
+doesn't know which one an event came from.
 
 ## Times and repeats
 
-An event keeps its times by its own time zone's clock. A weekly 09:00 stays at
-09:00 there when the clocks change, and is worked out again for wherever you
-are. Changing one of a series changes that one, or it and all later ones.
+- An event keeps its times by its own time zone's clock. It's worked out for
+  your local time when it's shown.
+- An all-day event is kept as dates, not as midnights.
+- A repeat is kept as a rule in the standard calendar format (RFC 5545).
+- Changing one event of a series keeps that one apart. Changing the later ones
+  too ends the old series and starts a new one.
 
 ## Syncing with iCloud
 
-Henday talks CalDAV to `caldav.icloud.com`, when it opens and every five minutes
-after. The password goes in the desktop's keyring and is only sent over HTTPS to
-hosts under `icloud.com`.
+Henday uses CalDAV, the standard way to share calendars, at
+`caldav.icloud.com`. The password is sent only over HTTPS, and only to
+addresses under `icloud.com`.
 
-A sync asks for each calendar's tag, then for each event's, and fetches only
-those that differ. What changed and how far that got are written together, so
-one that breaks off starts again from where it was. Offline or refused, what's
-here stays, the sidebar says so, and it's tried again after 20 seconds and then
-less and less often. A password that's no longer accepted is asked for again.
+### Getting changes
 
-A change to an event in iCloud shows at once, and is kept until it's been sent,
-through closing the app too. Sending asks for the event's file as it is there,
-changes only the lines the change is about, and has it taken only if nobody was
-quicker; if somebody was, it starts over from theirs. So what's changed there
-and here is kept beside each other, and where both changed the same thing,
-what was changed here stays. One that was deleted there stays deleted, and one
-deleted here but changed there stays; either is said, as is a change iCloud
-won't take.
+1. Henday asks for each calendar's tag, a short mark that differs when
+   something changed.
+2. Where it differs, Henday asks for each event's tag, and fetches only the
+   events that changed.
+3. The events and how far the sync got are saved together, so a sync that's
+   cut off carries on from there.
 
-Deleting an event, or adding those in a file, can be undone for a few seconds.
-Until then it's done here but isn't sent, so an event that's put back has lost
-nothing in iCloud.
+### Sending changes
 
-Apple documents CalDAV for reading and writing events, but neither managing
-calendars nor answering invitations. Both are done as the standards have it
-(RFC 4918, RFC 6638), and tried only against the made-up server, not yet a real
-account. Adding, naming or deleting a calendar is done there at once, or it says
-why not; it isn't kept to be tried again.
+1. A change shows at once, and is kept until it has been sent, even if Henday is
+   closed.
+2. To send it, Henday fetches the event as it is in iCloud and changes only the
+   lines it needs to.
+3. iCloud takes it only if nobody changed the event meanwhile. If somebody did,
+   Henday starts again from their version.
 
-## When saving fails
+### When both sides changed
 
-If a save fails the change is held, tried again every few seconds, and the
-sidebar says so. A file that can't be read is left as it is.
+| What happened | What's kept |
+| --- | --- |
+| Different parts of an event changed | Both changes |
+| The same part changed | The change made in Henday |
+| Deleted in iCloud, changed in Henday | It stays deleted, and Henday says so |
+| Deleted in Henday, changed in iCloud | It stays, and Henday says so |
+
+### When something goes wrong
+
+- Offline, or if iCloud refuses, everything stays as it is here. Henday tries
+  again after 20 seconds, then less and less often.
+- If the password is no longer accepted, Henday asks for a new one.
+- A deletion is sent only once it can no longer be undone.
+
+## Saving
+
+If a save fails, the change is held and tried again every five seconds, and the
+sidebar says so. A database that can't be read is left untouched.
+
+## Dependencies
+
+| Crate | What it's for |
+| --- | --- |
+| Skaera | The window and its widgets |
+| `jiff` | Dates and time zones |
+| `oo7` | The keyring |
+| `ashpd` | Notifications and files, through the desktop's portals |
+
+Henday's own code has no `unsafe` Rust. SQLite and the encryption library are
+written in C and built in.
+
+## Known limits and workarounds
+
+- Apple documents reading and writing events, but not managing calendars or
+  answering invitations. Those follow the standards (RFC 4918 and RFC 6638), and
+  have been tried only against the made-up server.
+- Adding, renaming or deleting an iCloud calendar happens at once or fails. It
+  isn't kept to try later.
+- The Flatpak is built without `rofiles-fuse`, which fails on Ubuntu. It only
+  protects the builder's cache.
