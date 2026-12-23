@@ -3,8 +3,9 @@
 
 use crate::entries::{Entry, parse_time};
 use crate::settings::Settings;
-use henday_core::{Alert, Custom, Often, Repeat, Unit, When};
+use henday_core::{Alert, CalendarId, Custom, EventId, Often, Repeat, Unit, When};
 use jiff::ToSpan;
+use serde::{Deserialize, Serialize};
 use skaera::widgets::calendar::{Date, DateTime, Time, Weekday};
 use skaera::widgets::{CalendarClock, TextInput};
 use skaera::{App, Entity, SharedString, prelude::*};
@@ -30,6 +31,22 @@ struct SoFar {
     zone: Option<String>,
     repeats: Repeats,
     calendar: usize,
+    alert: Option<Alert>,
+}
+
+/// What's typed so far, as it's kept for the next time Henday opens.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Unfinished {
+    /// Which event it changes, and which of a series; none for a new one.
+    pub event: Option<(EventId, DateTime)>,
+    pub calendar: CalendarId,
+    words: [String; 5],
+    first: Date,
+    last: Date,
+    all_day: bool,
+    zone: Option<String>,
+    repeat: Option<Repeat>,
+    until: Option<Date>,
     alert: Option<Alert>,
 }
 
@@ -90,6 +107,23 @@ fn notes(text: impl Into<SharedString>, cx: &mut App) -> Entity<TextInput> {
     })
 }
 
+impl Repeats {
+    /// The choice that says what `repeat` does for one that starts on
+    /// `first`, and the last day it may be on.
+    fn of(repeat: Option<&Repeat>, first: Date) -> (Repeats, Option<Date>) {
+        let Some(repeat) = repeat else {
+            return (Repeats::Never, None);
+        };
+        if let Some((often, until)) = repeat.plain() {
+            return (Repeats::Plain(often), until);
+        }
+        match repeat.as_custom(first) {
+            Some((custom, until)) => (Repeats::Custom(custom), until),
+            None => (Repeats::Own(repeat.clone()), None),
+        }
+    }
+}
+
 impl Draft {
     /// A new event at `start`, as long as they're set to be.
     pub fn new(
@@ -139,16 +173,7 @@ impl Draft {
             // Office hours do to start from.
             When::AllDay { first, last } => (first.at(9, 0, 0, 0), last.at(10, 0, 0, 0), here),
         };
-        let (repeats, until) = match &entry.repeat {
-            None => (Repeats::Never, None),
-            Some(repeat) => match repeat.plain() {
-                Some((often, until)) => (Repeats::Plain(often), until),
-                None => match repeat.as_custom(entry.one.at.date()) {
-                    Some((custom, until)) => (Repeats::Custom(custom), until),
-                    None => (Repeats::Own(repeat.clone()), None),
-                },
-            },
-        };
+        let (repeats, until) = Repeats::of(entry.repeat.as_ref(), entry.one.at.date());
         let written = [start, end].map(|at| clock.words(at.time()));
         let [from, to] = times(written, clock, cx);
         let draft = Draft {
@@ -175,6 +200,64 @@ impl Draft {
         Draft {
             before: draft.so_far(cx),
             ..draft
+        }
+    }
+
+    /// What was `left` when Henday closed, for `calendar`: a change to
+    /// `entry`, or without one a new event.
+    pub fn again(
+        left: Unfinished,
+        entry: Option<&Entry>,
+        calendar: usize,
+        clock: CalendarClock,
+        cx: &mut App,
+    ) -> Self {
+        // Told from the event as it is now, to know if any of it's changed.
+        let before = entry.map(|entry| Draft::of(entry, None, clock, cx).before);
+        let (repeats, until) = Repeats::of(left.repeat.as_ref(), left.first);
+        let [title, place, words, from, to] = left.words;
+        let [from, to] = times([from, to], clock, cx);
+        Draft {
+            id: entry.map(|entry| entry.id),
+            title: field(title, "New event", "Title", cx),
+            place: field(place, "Where it is", "Location", cx),
+            notes: notes(words, cx),
+            from,
+            to,
+            first: left.first,
+            last: left.last,
+            all_day: left.all_day,
+            zone: left.zone,
+            repeats,
+            until: until.or(left.until),
+            came: left.repeat,
+            calendar,
+            alert: left.alert,
+            clock,
+            placing: false,
+            noting: false,
+            before: before.unwrap_or_default(),
+        }
+    }
+
+    /// All of it, to be kept: a change to `event`, for `calendar`.
+    pub fn unfinished(
+        &self,
+        event: Option<(EventId, DateTime)>,
+        calendar: CalendarId,
+        cx: &App,
+    ) -> Unfinished {
+        Unfinished {
+            event,
+            calendar,
+            words: self.so_far(cx).words,
+            first: self.first,
+            last: self.last,
+            all_day: self.all_day,
+            zone: self.zone.clone(),
+            repeat: self.repeat(),
+            until: self.until,
+            alert: self.alert,
         }
     }
 

@@ -1,6 +1,6 @@
 //! What's chosen in Settings, and the words for it.
 
-use crate::diary::View;
+use crate::diary::{Unfinished, View};
 use crate::entries::Group;
 use henday_core::{Alert, CalendarId};
 use serde::{Deserialize, Serialize};
@@ -22,6 +22,9 @@ pub struct Settings {
     pub alert: Option<Alert>,
     /// The groups of calendars that aren't shown at all.
     pub hidden: Vec<Group>,
+    /// Not chosen, but kept with them: the event that was being written when
+    /// Henday closed.
+    pub unfinished: Option<Box<Unfinished>>,
 }
 
 impl Default for Settings {
@@ -34,6 +37,7 @@ impl Default for Settings {
             length: 60,
             alert: None,
             hidden: Vec::new(),
+            unfinished: None,
         }
     }
 }
@@ -138,6 +142,7 @@ mod tests {
             length: 30,
             alert: Some(Alert { minutes_before: 10 }),
             hidden: Vec::new(),
+            unfinished: None,
         };
         settings.hide(Group::ICloud, true);
         settings.hide(Group::ICloud, true);

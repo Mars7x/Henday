@@ -138,8 +138,8 @@ impl Diary {
             .initial_focus(&draft.title.focus_handle(cx))
             .focus_ring(&self.ring)
             .phase(phase)
-            .on_close(Self::act(cx, |diary, window, cx| {
-                diary.close_dialog(window);
+            .on_close(Self::act(cx, |diary, _, cx| {
+                diary.close_dialog();
                 diary.leave_draft(cx);
             }))
             .child(
@@ -568,7 +568,7 @@ impl Diary {
                 Picking::Last => Some(draft.last),
                 Picking::Until => draft.until,
             })
-            .focus(&self.days)
+            .focus(&self.picker_days)
             .focus_ring(&self.ring)
             .on_cursor(Self::on(cx, |diary, &date| diary.picked = date))
             .on_select(Self::on(cx, move |diary, &date| {
@@ -591,7 +591,7 @@ impl Diary {
                 })
                 .anchor(self.picking.from)
                 .width(300.)
-                .initial_focus(&self.days)
+                .initial_focus(&self.picker_days)
                 .open(self.picking.open)
                 .on_close(Self::act(cx, |diary, _, _| diary.picking.open = false))
                 .child(month),

@@ -106,13 +106,13 @@ impl Diary {
     }
 
     /// Adds a file's events.
-    fn import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn import(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         let Some(Importing { events, into }) = self.importing.take() else {
             return;
         };
         let (all, id) = (events.len(), self.sources[into].id.clone());
         let name = self.calendar_name(into);
-        self.close_dialog(window);
+        self.close_dialog();
         match self.book.add_all(&id, events) {
             Ok((added, _)) if added.is_empty() => {
                 let toast = Toast::new(format!("Nothing new for {name}"));

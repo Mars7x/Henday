@@ -124,14 +124,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_assets(Icons)
         .run(move |cx: &mut App| {
             skaera::widgets::init(cx, desktop.wait());
-            // The last thing changed is written before it's gone.
-            cx.on_app_quit(move |_| {
-                if let Some(keeper) = keeper.take() {
-                    keeper.finish();
-                }
-                async {}
-            })
-            .detach();
             let bounds = Bounds::centered(None, size(px(1240.), px(800.)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -154,6 +146,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 log::error!("Couldn’t open a window: {error:?}");
                 cx.quit();
             }
+            // The last thing changed is written before it's gone. After the
+            // window's own, which keeps what was being written.
+            cx.on_app_quit(move |_| {
+                if let Some(keeper) = keeper.take() {
+                    keeper.finish();
+                }
+                async {}
+            })
+            .detach();
         });
     Ok(())
 }
