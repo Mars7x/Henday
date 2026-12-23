@@ -11,6 +11,8 @@ What changed in Henday, newest first.
 - The magnifying glass closes search as well as opening it.
 - Every button says what it does, and its keys, when you rest the pointer on it.
 - Menus are frosted glass, with what's under them showing through.
+- The accent keeps the hue you chose on your desktop. Yellow used to come out
+  green.
 - New icons, shared with Jellyfiche and Cubby.
 - Settings and signing in to iCloud fade from one to the other, as pages do in
   the other apps.
