@@ -58,13 +58,13 @@ KWallet or the Secret portal) to remember your iCloud sign-in.
 
 | Key | What it does |
 | --- | --- |
-| Ctrl+N | Add an event |
+| Ctrl+N | Add event |
 | Enter | Open an event |
 | Ctrl+1, Ctrl+2, Ctrl+3 | Month, week, agenda |
 | Ctrl+T | Today |
 | Page Up, Page Down | The month or week before, or after |
 | Ctrl+F | Search |
-| F9 | Sidebar |
+| Ctrl+B | Sidebar |
 | Ctrl+Z | Undo deleting or declining |
 | Ctrl+, | Settings |
 | Ctrl+W, Ctrl+Q | Close the window, quit |

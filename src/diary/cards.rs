@@ -10,15 +10,16 @@ use crate::entries::{
     unit_words, zones,
 };
 use henday_core::{MonthDay, Often, Scope, Unit};
+use skaera::widgets::about::{CreditGroup, system_details};
 use skaera::widgets::calendar::DateTime;
 use skaera::widgets::icons::icon;
 use skaera::widgets::menu::Align;
 use skaera::widgets::motion::Phase;
 use skaera::widgets::style::{ACCENT_NAMES, radius, space, text};
 use skaera::widgets::{
-    ActionRow, AlertDialog, Button, ButtonSize, CalendarColour, ColourRow, ComboRow, Dialog, Entry,
-    EventTime, Menu, MenuItem, Popover, PopoverMenu, PreferencesGroup, ResponseAppearance,
-    ShortcutsDialog, ShortcutsItem, ShortcutsSection, StatusIndicator, Style,
+    AboutDialog, ActionRow, AlertDialog, Button, ButtonSize, CalendarColour, ColourRow, ComboRow,
+    Dialog, Entry, EventTime, Menu, MenuItem, Popover, PopoverMenu, PreferencesGroup,
+    ResponseAppearance, ShortcutsDialog, ShortcutsItem, ShortcutsSection, StatusIndicator, Style,
 };
 use skaera::{
     AnyElement, Context, Div, Focusable, FontWeight, SharedString, Stateful, Window, div,
@@ -604,6 +605,33 @@ impl Diary {
             | Open::Settings
             | Open::SignIn
             | Open::Disconnect => self.calendar_dialog(open, phase, style, close, window, cx),
+            Open::About => AboutDialog::new("about")
+                .icon("io.github.Mars7x.Henday.svg")
+                .name("Henday")
+                .version(env!("CARGO_PKG_VERSION"))
+                .tagline("A calendar for Linux")
+                .developer("Mars7x (Andrew Slaiman)")
+                .system_details(system_details(
+                    concat!("Henday ", env!("CARGO_PKG_VERSION")),
+                    window,
+                    cx,
+                ))
+                .credits([
+                    CreditGroup::new(
+                        "Interface and graphics",
+                        ["Skaera, started from Zed's GPUI"],
+                    ),
+                    CreditGroup::new("Dates and time zones", ["Jiff"]),
+                    CreditGroup::new("Passwords in the keyring", ["oo7"]),
+                ])
+                .legal(
+                    "Henday is free software under the MIT or Apache 2.0 licence, at your choice.",
+                )
+                .sheet(self.phone)
+                .focus_ring(&self.ring)
+                .phase(phase)
+                .on_close(close)
+                .into_any_element(),
             Open::Shortcuts => {
                 let going = ShortcutsSection::new("Getting about")
                     .item(ShortcutsItem::new("Month", "ctrl-1"))
@@ -613,12 +641,12 @@ impl Diary {
                     .item(ShortcutsItem::new("Month or week before", "pageup"))
                     .item(ShortcutsItem::new("Month or week after", "pagedown"))
                     .item(ShortcutsItem::new("Search", "ctrl-f"))
-                    .item(ShortcutsItem::new("Sidebar", "f9"))
+                    .item(ShortcutsItem::new("Sidebar", "ctrl-b"))
                     .item(ShortcutsItem::new("Settings", "ctrl-,"))
                     .item(ShortcutsItem::new("Close window", "ctrl-w"))
                     .item(ShortcutsItem::new("Quit", "ctrl-q"));
                 let events = ShortcutsSection::new("Events")
-                    .item(ShortcutsItem::new("Add an event", "ctrl-n"))
+                    .item(ShortcutsItem::new("Add event", "ctrl-n"))
                     .item(ShortcutsItem::new("Open an event", "enter"))
                     .item(ShortcutsItem::new("Undo deleting or declining", "ctrl-z"));
                 ShortcutsDialog::new("shortcuts")
