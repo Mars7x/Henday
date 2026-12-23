@@ -12,10 +12,10 @@ What changed in Henday, newest first.
 - Every button says what it does, and its keys, when you rest the pointer on it.
 - The chosen toggle or tab slides to the next one, and every highlight fades in and
   out.
-- Menus are frosted glass, with what's under them showing through.
 - The accent keeps the hue you chose on your desktop. Yellow used to come out
   green.
 - New icons, shared with Jellyfiche and Cubby.
+- Closing Settings with Escape no longer lights the menu button.
 - Settings and signing in to iCloud fade from one to the other, as pages do in
   the other apps.
 
