@@ -34,12 +34,14 @@ use crate::online::{Ask, Heard};
 use crate::settings::Settings;
 use crate::{reminders, sample};
 use draft::Draft;
+pub use draft::Unfinished;
 use henday_core::{Book, CalendarId, Change, Details, Event, EventId, Scope, StoreError};
 use jiff::tz::TimeZone;
 use serde::{Deserialize, Serialize};
 use skaera::widgets::calendar::{Date, DateTime, Time, Weekday};
+use skaera::widgets::menu::MENU_CONTEXT;
 use skaera::widgets::motion::Presence;
-use skaera::widgets::navigation::{breakpoints, is_back_key};
+use skaera::widgets::navigation::{breakpoints, is_back_key, is_forward_key};
 use skaera::widgets::toast::ToastId;
 use skaera::widgets::{
     CalendarCursor, CalendarEvent, CalendarOpened, CalendarPlace, MonthView, PagerState, ScrollBar,
@@ -282,12 +284,16 @@ pub struct Diary {
     /// The month the sidebar's days have got to, looking ahead of what the
     /// events show.
     browsing: Option<Date>,
+    /// The day a month opened in the week, to go back to and on from again.
+    opened: Option<Date>,
     card: Shown<Card>,
     /// The event being written: a new one, or a change to one. It's kept once
     /// it's left, to be drawn as it fades and to go back to.
     draft: Option<Draft>,
     /// The toast that goes back to it.
     left: Option<ToastId>,
+    /// Keeps it on the disk, once the typing has paused.
+    keeping: Option<skaera::Task<()>>,
     /// Where the button that adds one is drawn.
     plus: Rc<Cell<Bounds<Pixels>>>,
     open: Option<Open>,
@@ -327,10 +333,14 @@ pub struct Diary {
     list_bar: ScrollBar,
     side_scroll: ScrollHandle,
     side_bar: ScrollBar,
+    /// What the keyboard can be on: the whole window, the sidebar, a month
+    /// or a week, the first of the events listed, and the small months.
+    surface: FocusHandle,
+    side: FocusHandle,
     page: FocusHandle,
+    first: FocusHandle,
     days: FocusHandle,
-    /// What gets the keyboard back when a dialog closes.
-    back: Option<FocusHandle>,
+    picker_days: FocusHandle,
     ring: Ring,
 }
 
@@ -360,19 +370,30 @@ impl Diary {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let page = cx.focus_handle();
-        page.focus(window);
         let search = cx.new(|cx| TextInput::new("", "Search events", cx));
         cx.subscribe_in(&search, window, |diary, field, event, window, cx| {
-            // Escape empties the search, then closes it.
-            if *event == TextInputEvent::Cancelled && search::escape(field, cx) {
-                diary.searching = false;
-                window.focus(&diary.page);
+            match event {
+                // Escape empties the search, then closes it.
+                TextInputEvent::Cancelled if search::escape(field, cx) => {
+                    diary.set_searching(false, window, cx);
+                }
+                // To the first it found.
+                TextInputEvent::Submitted if diary.lists_any(cx) => {
+                    window.focus(&diary.first);
+                }
+                _ => {}
             }
             cx.notify();
         })
         .detach();
         cx.observe(&search, |_, _, cx| cx.notify()).detach();
+        // However it's closed: by its keys, or with its window.
+        cx.on_release(|diary, cx| diary.keep_draft(cx)).detach();
+        cx.on_app_quit(|diary, cx| {
+            diary.keep_draft(cx);
+            async {}
+        })
+        .detach();
         let scroll = ScrollHandle::new();
         WeekView::scroll_to(&scroll, Time::constant(7, 0, 0, 0));
         let ring = Ring::default();
@@ -400,6 +421,10 @@ impl Diary {
             let gone = |done: &mut Undoable| Some(done.toast) != showing;
             if diary.done.take_if(gone).is_some() {
                 diary.send_changes();
+            }
+            // One that's not gone back to is let go of.
+            if diary.left.take_if(|left| Some(*left) != showing).is_some() {
+                diary.keep_draft(cx);
             }
         })
         .detach();
@@ -429,9 +454,11 @@ impl Diary {
             strip: PagerState::default(),
             rows: PagerState::rows(),
             browsing: None,
+            opened: None,
             card: Shown::new(),
             draft: None,
             left: None,
+            keeping: None,
             plus: Rc::default(),
             open: None,
             dialog: Presence::default(),
@@ -458,9 +485,12 @@ impl Diary {
             list_bar: ScrollBar::default(),
             side_scroll: ScrollHandle::new(),
             side_bar: ScrollBar::default(),
-            page,
+            surface: cx.focus_handle(),
+            side: cx.focus_handle(),
+            page: cx.focus_handle(),
+            first: cx.focus_handle().tab_stop(true),
             days: cx.focus_handle(),
-            back: None,
+            picker_days: cx.focus_handle(),
             ring,
         };
         if matches!(diary.kept, Kept::Sample) {
@@ -470,6 +500,7 @@ impl Diary {
         if diary.can_set() {
             diary.open_waiting_file(window, cx);
         }
+        diary.focus_events(window, cx);
         diary
     }
 
@@ -498,11 +529,16 @@ impl Diary {
                                 diary.open_view(diary.settings.opens_on, diary.today());
                             }
                             diary.list();
+                            diary.offer_unfinished(window, cx);
                             diary.open_waiting_file(window, cx);
                         }
                         News::Saved(true) => diary.kept = Kept::Saved,
                         News::Saved(false) => diary.kept = Kept::Unsaved,
                         News::Failed(error) => diary.kept = Kept::Failed(error),
+                    }
+                    // Another view may be there now, or the first events.
+                    if diary.page.is_focused(window) || diary.surface.is_focused(window) {
+                        diary.focus_events(window, cx);
                     }
                     cx.notify();
                 });
@@ -787,7 +823,53 @@ impl Diary {
         self.list_scroll.set_offset(skaera::point(px(0.), px(0.)));
     }
 
+    /// Whether the events are listed: the agenda, or what a search found.
+    fn lists(&self, cx: &App) -> bool {
+        self.view == View::Agenda || self.found(cx)
+    }
+
+    /// Whether what a search found is shown, in place of the view.
+    fn found(&self, cx: &App) -> bool {
+        self.searching && !self.search.read(cx).text().trim().is_empty()
+    }
+
+    /// Whether they are, and there are any.
+    fn lists_any(&self, cx: &App) -> bool {
+        let words = match self.found(cx) {
+            true => self.search.read(cx).text().trim(),
+            false => "",
+        };
+        self.lists(cx) && !self.agenda_days(words).is_empty()
+    }
+
+    /// Has the keyboard on the events: the month or the week, or the first
+    /// that's listed. With none there, on the window, for its keys to work.
+    fn focus_events(&self, window: &mut Window, cx: &App) {
+        window.focus(match self.lists(cx) {
+            _ if matches!(self.kept, Kept::Failed(_)) => &self.surface,
+            false => &self.page,
+            true if self.lists_any(cx) => &self.first,
+            true => &self.surface,
+        });
+    }
+
+    /// Has the cursor off an event that's gone from sight: deleted, declined,
+    /// moved, or in a calendar that's hidden.
+    fn check_cursor(&mut self) {
+        let CalendarPlace::Event(id) = &self.cursor.place else {
+            return;
+        };
+        let there = self.shown().any(|entry| {
+            let (first, last) = entry.days();
+            id.parse() == Ok(entry.id) && (first..=last).contains(&self.cursor.date)
+        });
+        if !there {
+            self.cursor.place = CalendarPlace::Day;
+        }
+    }
+
     fn show_view(&mut self, view: View) {
+        self.opened = None;
         // From a month looked through without choosing a day, that month.
         let date = match self.view {
             View::Month if !MonthView::shows(self.top, self.cursor.date, self.starts()) => {
@@ -927,24 +1009,114 @@ impl Diary {
     }
 
     /// Goes back to what was being written, with all of it as it was left.
-    fn write_on(&mut self, window: &mut Window) {
+    fn write_on(&mut self) {
         if self.draft.is_none() {
             return;
         }
         if self.phone {
             self.show_dialog(Open::Draft);
         } else {
-            self.close_dialog(window);
-            // For the keyboard to go back to once the card's closed.
-            window.focus(&self.page);
+            self.close_dialog();
             self.card.what = Some(Card::Draft);
             self.card.open = true;
         }
     }
 
+    /// Goes back to the one that was left, whose toast that puts away.
+    fn go_on(&mut self, cx: &mut Context<Self>) {
+        self.refused = None;
+        if let Some(left) = self.left.take() {
+            self.toasts
+                .update(cx, |toasts, cx| toasts.dismiss(left, cx));
+        }
+        // From before Henday closed, there's nothing it was opened by.
+        if self.card.from == Bounds::default() {
+            self.card.from = self.plus.get();
+        }
+        self.write_on();
+        cx.notify();
+    }
+
+    /// Whether the draft is open, or was just left and can be gone back to.
+    fn is_writing(&self) -> bool {
+        let card = self.card.open && self.card.what == Some(Card::Draft);
+        card || matches!(self.open, Some(Open::Draft | Open::Scope)) || self.left.is_some()
+    }
+
+    /// Has the draft on the disk as it is now, or none there once it's been
+    /// saved or let go of.
+    fn keep_draft(&mut self, cx: &App) {
+        if !self.can_set() {
+            return;
+        }
+        let draft = self.draft.as_ref().filter(|_| self.is_writing());
+        let unfinished = draft
+            .filter(|draft| draft.is_changed(cx))
+            .and_then(|draft| {
+                // Known by its number even where it's too far off to be listed.
+                let its = |id| self.numbers.iter().find(|(_, number)| **number == id);
+                let event = draft.id.and_then(its).map(|(which, _)| which.clone());
+                let calendar = self.sources.get(draft.calendar)?.id.clone();
+                Some(Box::new(draft.unfinished(event, calendar, cx)))
+            });
+        self.set(|settings| settings.unfinished = unfinished);
+    }
+
+    /// The same once the typing has paused, for when Henday isn't closed but
+    /// stopped: by the computer going off, say.
+    fn keep_soon(&mut self, cx: &mut Context<Self>) {
+        self.keeping = Some(cx.spawn(async move |diary, cx| {
+            cx.background_executor().timer(Duration::from_secs(1)).await;
+            let _ = diary.update(cx, |diary, cx| diary.keep_draft(cx));
+        }));
+    }
+
+    /// Says what was being written when Henday closed, to go on with. It
+    /// stays till that's answered.
+    fn offer_unfinished(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(left) = self.settings.unfinished.clone() else {
+            return;
+        };
+        let same = |source: &Source| source.id == left.calendar && source.writable;
+        let Some(calendar) = self.sources.iter().position(same).or(self.new_in()) else {
+            return;
+        };
+        let mut id = None;
+        if let Some((event, at)) = &left.event {
+            let is_it = |entry: &&Entry| entry.one.event == *event && entry.one.at == *at;
+            if !self.entries.iter().any(|entry| is_it(&entry))
+                && self.book.events.iter().any(|there| there.id == *event)
+            {
+                // One of a series that's further off than those listed.
+                self.go_to(at.date());
+                self.list();
+            }
+            id = self.entries.iter().find(is_it).map(|entry| entry.id);
+        }
+        // The event may have gone since. What was written still can be added.
+        let entry = id.and_then(|id| self.entry(id));
+        let draft = Draft::again(*left, entry, calendar, self.settings.clock(), cx);
+        self.watch(&draft, window, cx);
+        self.draft = Some(draft);
+        self.say_left(true, cx);
+    }
+
     /// Closed without being kept, it can be gone back to for a few seconds.
     fn leave_draft(&mut self, cx: &mut Context<Self>) {
-        let Some(draft) = self.draft.as_ref().filter(|draft| draft.is_changed(cx)) else {
+        if self
+            .draft
+            .as_ref()
+            .is_some_and(|draft| draft.is_changed(cx))
+        {
+            self.say_left(false, cx);
+        }
+        self.keep_draft(cx);
+    }
+
+    /// Says the draft came to nothing, with a way back to it: for a while, or
+    /// till that's answered.
+    fn say_left(&mut self, stays: bool, cx: &mut Context<Self>) {
+        let Some(draft) = &self.draft else {
             return;
         };
         let title = match draft.id {
@@ -955,6 +1127,7 @@ impl Diary {
             None => format!("“{}” wasn’t added", draft.name(cx)),
         };
         let toast = Toast::new(title).action("write-on", "Continue");
+        let toast = if stays { toast.stays() } else { toast };
         self.left = Some(self.toasts.update(cx, |toasts, cx| toasts.push(toast, cx)));
         cx.notify();
     }
@@ -1009,7 +1182,11 @@ impl Diary {
             &draft.to,
         ];
         for field in fields {
-            cx.observe(field, |_, _, cx| cx.notify()).detach();
+            cx.observe(field, |diary, _, cx| {
+                diary.keep_soon(cx);
+                cx.notify();
+            })
+            .detach();
             cx.subscribe_in(field, window, |diary, _, event, window, cx| {
                 if *event == TextInputEvent::Submitted {
                     diary.save(window, cx);
@@ -1029,23 +1206,20 @@ impl Diary {
     }
 
     fn show_dialog(&mut self, open: Open) {
-        self.back = Some(self.page.clone());
         self.card.open = false;
         self.open = Some(open);
     }
 
-    fn close_dialog(&mut self, window: &mut Window) {
+    /// The keyboard goes back to what opened it.
+    fn close_dialog(&mut self) {
         self.open = None;
         self.choosing.open = false;
         self.picking.open = false;
-        if let Some(back) = self.back.take() {
-            window.focus(&back);
-        }
     }
 
     /// Keeps the draft, once it makes sense: asking first how much of a
     /// series it's for, if that isn't plain.
-    fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn save(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         let Some(draft) = &self.draft else {
             return;
         };
@@ -1062,13 +1236,13 @@ impl Diary {
         });
         match asks {
             true => self.show_dialog(Open::Scope),
-            false => self.save_as(Scope::Later, window, cx),
+            false => self.save_as(Scope::Later, cx),
         }
         cx.notify();
     }
 
     /// Keeps the draft for `scope` of a series, and goes to it.
-    fn save_as(&mut self, scope: Scope, window: &mut Window, cx: &mut Context<Self>) {
+    fn save_as(&mut self, scope: Scope, cx: &mut Context<Self>) {
         let Some(draft) = &self.draft else {
             return;
         };
@@ -1117,7 +1291,7 @@ impl Diary {
             Ok(kept) => kept,
             Err(error) => {
                 self.refused = Some(error.to_string());
-                self.write_on(window);
+                self.write_on();
                 cx.notify();
                 return;
             }
@@ -1136,24 +1310,20 @@ impl Diary {
             self.move_to(&CalendarCursor::event(day, id.to_string()));
         }
         self.card.open = false;
-        if self.open.is_some() {
-            self.close_dialog(window);
-        }
+        self.close_dialog();
+        self.keep_draft(cx);
         cx.notify();
     }
 
     /// Deletes an event, asking first how much of a series. There's no
     /// asking whether: it can be undone.
-    fn ask_or_delete(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
+    fn ask_or_delete(&mut self, id: usize, cx: &mut Context<Self>) {
         match self.entry(id).is_some_and(|entry| entry.repeat.is_some()) {
             true => self.show_dialog(Open::Delete(id)),
             false => {
                 self.delete(id, Scope::This, cx);
                 self.card.open = false;
-                match self.open {
-                    Some(_) => self.close_dialog(window),
-                    None => window.focus(&self.page),
-                }
+                self.close_dialog();
             }
         }
     }
@@ -1174,7 +1344,6 @@ impl Diary {
             }
             Err(error) => log::warn!("Couldn’t delete: {error}"),
         }
-        self.cursor.place = CalendarPlace::Day;
         self.list();
     }
 
@@ -1219,31 +1388,73 @@ impl Diary {
                     self.see(id, opened.bounds);
                 }
             }
-            // Enter on a day; the pointer clicks the time instead.
+            // Enter on a day, or a screen reader's press; the pointer clicks
+            // the time instead.
             _ if self.view == View::Week => {
-                if window.focus_visible() {
+                if !opened.clicked {
                     self.add_that_day(opened.bounds, window, cx);
                 }
             }
             _ => {
+                self.opened = Some(opened.at.date);
                 self.open_view(View::Week, opened.at.date);
             }
         }
         cx.notify();
     }
 
+    /// Whether something's open over the page, which has no keys of its own
+    /// till that's closed.
+    fn covered(&self, window: &Window) -> bool {
+        let menu = |context: &skaera::KeyContext| context.contains(MENU_CONTEXT);
+        self.open.is_some() || self.card.open || window.context_stack().iter().any(menu)
+    }
+
+    /// Has the keyboard on the view that was just gone to, unless what a
+    /// search found is over it.
+    fn focus_view(&self, window: &mut Window, cx: &App) {
+        if !self.found(cx) {
+            self.focus_events(window, cx);
+        }
+    }
+
+    /// The keys that come before those of what the keyboard is on.
+    fn first_keys(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let keys = &event.keystroke;
+        if keys.modifiers.modified() {
+            return;
+        }
+        match keys.key.as_str() {
+            // One step back, as its arrow: not out of Settings too.
+            "escape" if self.open == Some(Open::SignIn) && self.online.turned => {
+                self.show_sources(window, cx);
+            }
+            // Past the edges of a wide field, to the first it found.
+            "down" if self.search.focus_handle(cx).is_focused(window) && self.lists_any(cx) => {
+                window.focus(&self.first);
+            }
+            // As the buttons for it do. The sidebar has a page of its own,
+            // and a month goes by a month already, on the same day of it.
+            key @ ("pageup" | "pagedown")
+                if !self.covered(window)
+                    && !self.found(cx)
+                    && !self.side.contains_focused(window, cx)
+                    && !(self.view == View::Month && self.page.is_focused(window)) =>
+            {
+                self.step(if key == "pageup" { -1 } else { 1 });
+                if self.view == View::Agenda {
+                    self.focus_events(window, cx);
+                }
+            }
+            _ => return,
+        }
+        cx.stop_propagation();
+        cx.notify();
+    }
+
     fn keys(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let keys = &event.keystroke;
         let modifiers = keys.modifiers;
-        // Tab goes between the sidebar, the header and the events.
-        if keys.key == "tab" && !modifiers.control && !modifiers.alt {
-            cx.stop_propagation();
-            match modifiers.shift {
-                true => window.focus_prev_section(),
-                false => window.focus_next_section(),
-            }
-            return;
-        }
         // From anywhere, a dialog or a field too. What's changed is written
         // before it's gone, and there's the one window to close.
         let control = modifiers.control && !modifiers.alt && !modifiers.shift;
@@ -1253,14 +1464,36 @@ impl Diary {
             return;
         }
         if self.open == Some(Open::SignIn) && is_back_key(keys) {
-            self.show_sources();
+            self.show_sources(window, cx);
             cx.stop_propagation();
             cx.notify();
             return;
         }
         // Declining in the list of invitations leaves it open.
         let answering = self.open == Some(Open::Invitations) && keys.key == "z";
-        if !modifiers.control || modifiers.alt || (self.open.is_some() && !answering) {
+        if self.covered(window) && !answering {
+            return;
+        }
+        let escape = keys.key == "escape" && !modifiers.modified();
+        if escape && self.searching {
+            window.focus(&self.search.focus_handle(cx));
+            cx.stop_propagation();
+            return;
+        }
+        // Back to the month a day was opened from, and on to it again.
+        let turned = match self.view {
+            View::Week if escape || is_back_key(keys) => Some(View::Month),
+            View::Month if is_forward_key(keys) => Some(View::Week),
+            _ => None,
+        };
+        if let (Some(view), Some(date)) = (turned, self.opened) {
+            self.open_view(view, date);
+            self.focus_view(window, cx);
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        if !modifiers.control || modifiers.alt {
             return;
         }
         match keys.key.as_str() {
@@ -1274,13 +1507,26 @@ impl Diary {
             "b" => {
                 let room = Room::of(breakpoints::available_width(window));
                 self.flap = Some(!self.flap_out(room));
+                // It goes with the keyboard in it.
+                if self.side.contains_focused(window, cx) {
+                    self.focus_events(window, cx);
+                }
             }
-            "t" => self.go_to(self.today()),
+            "t" => {
+                self.go_to(self.today());
+                self.focus_view(window, cx);
+            }
             // One in a field is the field's own.
             "z" if !modifiers.shift && self.done.is_some() => self.undo(cx),
-            "1" => self.show_view(View::Month),
-            "2" => self.show_view(View::Week),
-            "3" => self.show_view(View::Agenda),
+            "z" if !modifiers.shift && self.left.is_some() => self.go_on(cx),
+            key @ ("1" | "2" | "3") => {
+                self.show_view(match key {
+                    "1" => View::Month,
+                    "2" => View::Week,
+                    _ => View::Agenda,
+                });
+                self.focus_view(window, cx);
+            }
             "," if self.can_set() => self.show_settings(Page::General),
             "?" | "/" => self.show_dialog(Open::Shortcuts),
             _ => return,
@@ -1307,10 +1553,13 @@ impl Diary {
             window.focus(&self.search.focus_handle(cx));
         } else {
             self.search.update(cx, TextInput::clear);
-            window.focus(&self.page);
+            self.focus_events(window, cx);
         }
     }
 }
+
+#[cfg(test)]
+mod keyboard_tests;
 
 #[cfg(test)]
 mod tests {

@@ -21,13 +21,9 @@ use skaera::{
     AnyElement, App, Context, Div, Entity, Focusable, Hsla, Rgba, SharedString, Window, div,
     prelude::*, px, rgb,
 };
-use std::time::Instant;
 
 /// Where Apple has app-specific passwords made.
 const APPLE_ACCOUNT: &str = "https://account.apple.com";
-
-/// How far a page of the dialog slides in from.
-const TURN: f32 = 40.;
 
 /// How what's online is doing.
 #[derive(Default)]
@@ -35,8 +31,9 @@ pub(super) struct Online {
     state: Option<State>,
     /// When it was last all here, by the reader's clock.
     synced: Option<DateTime>,
-    /// When the dialog went between the sources and signing in.
-    turned: Option<Instant>,
+    /// Whether the dialog went between the sources and signing in, rather
+    /// than opening on one of them.
+    pub(super) turned: bool,
     form: Option<Form>,
 }
 
@@ -142,7 +139,7 @@ impl Diary {
                 }
                 self.online.state = Some(State::Syncing);
                 if self.open == Some(Open::SignIn) {
-                    self.show_sources();
+                    self.show_sources(window, cx);
                 }
             }
             Heard::Refused(problem) => {
@@ -171,7 +168,7 @@ impl Diary {
                 }
             }
             Heard::Granted(account, wish, how) if known(self, account.clone()) => {
-                self.granted(wish, how, window, cx);
+                self.granted(wish, how, cx);
             }
             Heard::Changes(changes, progress) if self.book.calendar(&progress.0).is_some() => {
                 let (changes, lost) = self.book.synced(changes);
@@ -228,6 +225,11 @@ impl Diary {
         matches!(&self.online.state, Some(State::Failed(problem)) if problem.signed_out())
     }
 
+    /// Whether it's to be tried again, or needs the reader.
+    pub(super) fn sync_failed(&self) -> bool {
+        matches!(self.online.state, Some(State::Failed(_)))
+    }
+
     /// How it's doing online, and whether that's something wrong.
     pub(super) fn online_words(&self) -> Option<(String, bool)> {
         if self.book.accounts.is_empty() {
@@ -280,10 +282,10 @@ impl Diary {
             cx.notify();
         })
         .detach();
-        cx.subscribe_in(&naming, window, |diary, _, event, window, cx| {
+        cx.subscribe_in(&naming, window, |diary, _, event, _, cx| {
             if *event == TextInputEvent::Submitted {
                 match diary.open {
-                    Some(Open::NewCalendar) => diary.add_calendar(window, cx),
+                    Some(Open::NewCalendar) => diary.add_calendar(cx),
                     _ => diary.close_colours_as_typed(cx),
                 }
                 cx.notify();
@@ -362,7 +364,6 @@ impl Diary {
         &mut self,
         wish: Wish,
         how: Result<Option<CalendarId>, Problem>,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         match (wish, how) {
@@ -376,7 +377,7 @@ impl Diary {
                 self.set(|settings| settings.hide(Group::ICloud, false));
                 self.making = None;
                 if self.open == Some(Open::NewCalendar) {
-                    self.close_dialog(window);
+                    self.close_dialog();
                 }
             }
             (Wish::Add { name, .. }, Err(problem)) => {
@@ -412,7 +413,7 @@ impl Diary {
         }
     }
 
-    fn add_calendar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn add_calendar(&mut self, cx: &mut Context<Self>) {
         let name = self.naming.read(cx).text().trim().to_owned();
         if name.is_empty() {
             return;
@@ -435,7 +436,7 @@ impl Diary {
         self.set(|settings| settings.hide(Group::Mine, false));
         self.relist();
         self.calendars_changed();
-        self.close_dialog(window);
+        self.close_dialog();
         cx.notify();
     }
 
@@ -497,8 +498,8 @@ impl Diary {
             busy: false,
             wrong: None,
         });
-        // Slid to from the sources; opened straight from the banner.
-        self.online.turned = (self.open == Some(Open::Settings)).then(Instant::now);
+        // Gone to from the sources, or opened straight from the banner.
+        self.online.turned = self.open == Some(Open::Settings);
         self.show_dialog(Open::SignIn);
         cx.notify();
     }
@@ -563,7 +564,7 @@ impl Diary {
                     .action("add-calendar", "Add", ResponseAppearance::Suggested)
                     .action_enabled(!self.naming.read(cx).text().trim().is_empty() && !busy)
                     .action_busy(busy)
-                    .on_action(Self::act(cx, Self::add_calendar))
+                    .on_action(Self::act(cx, |diary, _, cx| diary.add_calendar(cx)))
                     .content_width(400.)
                     .initial_focus(&self.naming.focus_handle(cx))
                     .focus_ring(&self.ring)
@@ -605,12 +606,12 @@ impl Diary {
                     .close_response("cancel")
                     .focus_ring(&self.ring)
                     .phase(phase)
-                    .on_response(move |response, window, cx| {
+                    .on_response(move |response, _, cx| {
                         let _ = diary.update(cx, |diary, cx| {
                             if response.as_ref() == "delete" {
                                 diary.delete_calendar();
                             }
-                            diary.close_dialog(window);
+                            diary.close_dialog();
                             cx.notify();
                         });
                     })
@@ -684,7 +685,7 @@ impl Diary {
                 "The password is kept in your keyring. What you add, change \
                  or delete in these calendars is changed in iCloud too.",
             ));
-        let turn = Self::act(cx, |diary, _, _| diary.show_sources());
+        let turn = Self::act(cx, Self::show_sources);
         let back = back_button(
             "sign-in-back",
             Some(&self.ring),
@@ -711,7 +712,7 @@ impl Diary {
             .focus_ring(&self.ring)
             .phase(phase)
             .on_close(close)
-            .child(self.turned(page, 1., window, cx))
+            .child(self.turned(page))
             .into_any_element()
     }
 
@@ -797,47 +798,38 @@ impl Diary {
             .close_response("cancel")
             .focus_ring(&self.ring)
             .phase(phase)
-            .on_response(move |response, _, cx| {
+            .on_response(move |response, window, cx| {
                 let _ = diary.update(cx, |diary, cx| {
                     if response.as_ref() == "disconnect" {
                         diary.sign_out();
                     }
-                    diary.show_sources();
+                    diary.show_sources(window, cx);
                     cx.notify();
                 });
             })
-            .on_close(Self::act(cx, |diary, _, _| diary.show_sources()))
+            .on_close(Self::act(cx, Self::show_sources))
             .into_any_element()
     }
 
-    /// Shows where calendars come from: from signing in, sliding back to them.
-    pub(super) fn show_sources(&mut self) {
-        self.online.turned = (self.open == Some(Open::SignIn)).then(Instant::now);
+    /// Shows where calendars come from, the keyboard on what's there for the
+    /// account: its button is drawn anew, so nothing else would find it.
+    pub(super) fn show_sources(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let button = match self.open {
+            _ if self.book.accounts.is_empty() => "connect-icloud",
+            Some(Open::Disconnect) => "leave-icloud",
+            _ if self.signed_out() => "sign-in-again",
+            _ => "sync-now",
+        };
+        self.ring.handle(button.into(), cx).focus(window);
         self.show_settings(Page::Sources);
     }
 
-    /// What's in the dialog, sliding in from `side` just after its page
-    /// was turned to.
-    pub(super) fn turned(
-        &self,
-        page: impl IntoElement,
-        side: f32,
-        window: &Window,
-        cx: &App,
-    ) -> Div {
-        let (t, moving) = match self.online.turned {
-            Some(since) if motion::animate(cx) => motion::progress(since, motion::MOVE),
-            _ => (1., false),
-        };
-        if moving {
-            motion::next_frame(window);
+    /// What's in the dialog, coming in as a page does if it was turned to.
+    pub(super) fn turned(&self, page: impl IntoElement) -> AnyElement {
+        match self.online.turned {
+            true => motion::appear("turned", (), page).rise().into_any_element(),
+            false => page.into_any_element(),
         }
-        let t = motion::ease_out(t);
-        div()
-            .relative()
-            .left(px((1. - t) * side * TURN))
-            .opacity(t)
-            .child(page)
     }
 
     /// Whether calendars can be added and connected to: not while there's

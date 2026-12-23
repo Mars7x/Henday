@@ -101,7 +101,7 @@ impl Diary {
                 let accept = SharedString::from(format!("answer-{id}-Accept"));
                 self.ring.handle(accept.into(), cx).focus(window);
             }
-            None => self.close_dialog(window),
+            None => self.close_dialog(),
         }
     }
 

@@ -58,6 +58,7 @@ impl Diary {
     }
 
     pub(super) fn show_settings(&mut self, page: Page) {
+        self.online.turned = self.open == Some(Open::SignIn);
         self.turn_to(page);
         self.show_dialog(Open::Settings);
     }
@@ -157,9 +158,9 @@ impl Diary {
         setting: Setting,
         cx: &Context<Self>,
     ) -> (&'static str, Vec<MenuItem>) {
-        let offers = self.offers(setting).into_iter();
-        let items = offers.map(|(words, on, choose)| {
-            MenuItem::radio(format!("choice-{words}"), words, on)
+        let offers = self.offers(setting).into_iter().enumerate();
+        let items = offers.map(|(at, (words, on, choose))| {
+            MenuItem::radio(format!("choice-{at}"), words, on)
                 .on_activate(Self::act(cx, move |diary, _, _| {
                     diary.set(|settings| choose(settings))
                 }))
@@ -263,7 +264,7 @@ impl Diary {
             .focus_ring(&self.ring)
             .palette(style)
             .phase(phase)
-            .content(self.turned(page.build(style), -1., window, cx).size_full())
+            .content(self.turned(page.build(style).size_full()))
             .on_page(Self::on(cx, |diary, &at: &usize| {
                 diary.turn_to(PAGES[at].0);
             }))

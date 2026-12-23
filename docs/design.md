@@ -60,16 +60,26 @@ the week becomes a strip of days over one day's hours.
 ## Motion
 
 - Views follow the fingers and settle on a whole day, week or month.
-- Everything else moves as Skaera's widgets do.
+- Everything else moves as Skaera's widgets do, with its times. Going between
+  Settings and signing in fades, as a page does.
 
 ## Keyboard and touch
 
 - Everything works from the keyboard, without the F keys.
+- The window opens with the keyboard on the events: the day in Month and Week,
+  and the first event in Agenda.
+- Page Up and Page Down do what the buttons beside the title do.
+- Home and End go to the ends of the week in Month, and to the day's first and
+  last event in Week.
+- A day opened from Month can be gone back from, with Alt+Left or Escape.
 - Sheets close with a swipe down.
 
 ## Accessibility
 
 - Screen readers hear each event with its title, time and calendar.
+- Saving and syncing are announced only when they go wrong. Henday syncs every
+  five minutes, and saying so each time would be noise.
+- A search says how many events it found.
 - Colour is never the only clue to which calendar an event is in.
 - Text grows with the desktop's large text setting, and animations stop with
   its reduced motion setting.

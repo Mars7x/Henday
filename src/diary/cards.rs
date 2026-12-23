@@ -25,6 +25,7 @@ use skaera::{
     AnyElement, Context, Div, Focusable, FontWeight, SharedString, Stateful, Window, div,
     prelude::*, px,
 };
+use std::cell::Cell;
 use std::rc::Rc;
 
 /// Said of an event that isn't to be changed here.
@@ -218,11 +219,9 @@ impl Diary {
                             diary.edit(id, window, cx);
                         }),
                     )
-                    .child(
-                        self.foot("delete", delete, style, cx, move |diary, window, cx| {
-                            diary.ask_or_delete(id, window, cx);
-                        }),
-                    )
+                    .child(self.foot("delete", delete, style, cx, move |diary, _, cx| {
+                        diary.ask_or_delete(id, cx);
+                    }))
                     .into_any_element(),
             );
         }
@@ -335,7 +334,7 @@ impl Diary {
                     delete,
                     style,
                     cx,
-                    move |diary, window, cx| diary.ask_or_delete(id, window, cx),
+                    move |diary, _, cx| diary.ask_or_delete(id, cx),
                 )))
             });
         Dialog::new("event-sheet")
@@ -427,6 +426,7 @@ impl Diary {
         div()
             .id("wrong")
             .role(skaera::Role::Alert)
+            .aria_live(skaera::Live::Assertive)
             .aria_label(words.clone())
             .text_size(text::SECONDARY.px())
             .text_color(style.error)
@@ -527,7 +527,7 @@ impl Diary {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let close = Self::act(cx, |diary, window, _| diary.close_dialog(window));
+        let close = Self::act(cx, |diary, _, _| diary.close_dialog());
         match open {
             Open::Draft => self.writing_sheet(phase, style, window, cx),
             Open::Scope => AlertDialog::new("scope", "Change just this event?")
@@ -541,19 +541,19 @@ impl Diary {
                 .phase(phase)
                 .on_response({
                     let diary = cx.entity().downgrade();
-                    move |response, window, cx| {
+                    move |response, _, cx| {
                         let _ = diary.update(cx, |diary, cx| {
                             match response.as_ref() {
-                                "this" => diary.save_as(Scope::This, window, cx),
-                                "later" => diary.save_as(Scope::Later, window, cx),
-                                _ => diary.write_on(window),
+                                "this" => diary.save_as(Scope::This, cx),
+                                "later" => diary.save_as(Scope::Later, cx),
+                                _ => diary.write_on(),
                             }
                             cx.notify();
                         });
                     }
                 })
                 // Back to it, with all that was typed.
-                .on_close(Self::act(cx, |diary, window, _| diary.write_on(window)))
+                .on_close(Self::act(cx, |diary, _, _| diary.write_on()))
                 .into_any_element(),
             Open::Delete(id) => {
                 let entry = self.entry(id);
@@ -567,14 +567,14 @@ impl Diary {
                     .close_response("cancel")
                     .focus_ring(&self.ring)
                     .phase(phase)
-                    .on_response(move |response, window, cx| {
+                    .on_response(move |response, _, cx| {
                         let _ = diary.update(cx, |diary, cx| {
                             match response.as_ref() {
                                 "this" => diary.delete(id, Scope::This, cx),
                                 "later" => diary.delete(id, Scope::Later, cx),
                                 _ => {}
                             }
-                            diary.close_dialog(window);
+                            diary.close_dialog();
                             cx.notify();
                         });
                     })
@@ -596,6 +596,7 @@ impl Diary {
                         StatusIndicator::new("sheet-status", words)
                             .colour(colour)
                             .muted(true)
+                            .when(self.in_trouble(), StatusIndicator::announced)
                             .build(style),
                     )
                 })
@@ -640,17 +641,44 @@ impl Diary {
                     .item(ShortcutsItem::new("Today", "ctrl-t"))
                     .item(ShortcutsItem::new("Month or week before", "pageup"))
                     .item(ShortcutsItem::new("Month or week after", "pagedown"))
+                    .item(ShortcutsItem::new("Back to Month from a day", "alt-left"))
+                    .item(ShortcutsItem::new("On to that day again", "alt-right"))
                     .item(ShortcutsItem::new("Search", "ctrl-f"))
                     .item(ShortcutsItem::new("Sidebar", "ctrl-b"))
+                    .item(ShortcutsItem::new("Next part of the window", "tab"))
+                    .item(ShortcutsItem::new("Part before", "shift-tab"))
+                    .item(ShortcutsItem::new("Close or go back", "escape"))
                     .item(ShortcutsItem::new("Settings", "ctrl-,"))
+                    .item(ShortcutsItem::new("Keyboard shortcuts", "ctrl-?"))
                     .item(ShortcutsItem::new("Close window", "ctrl-w"))
                     .item(ShortcutsItem::new("Quit", "ctrl-q"));
+                let month = ShortcutsSection::new("In Month")
+                    .item(ShortcutsItem::new("Day before or after", "left").or("right"))
+                    .item(ShortcutsItem::new("Week before or after", "up").or("down"))
+                    .item(ShortcutsItem::new("Start or end of the week", "home").or("end"))
+                    .item(ShortcutsItem::new("Year before", "shift-pageup"))
+                    .item(ShortcutsItem::new("Year after", "shift-pagedown"))
+                    .item(ShortcutsItem::new(
+                        "Into a day’s events, or its week",
+                        "enter",
+                    ))
+                    .item(ShortcutsItem::new("Back to the day", "escape"));
+                let week = ShortcutsSection::new("In Week")
+                    .item(ShortcutsItem::new("Day before or after", "left").or("right"))
+                    .item(ShortcutsItem::new("Through a day’s events", "up").or("down"))
+                    .item(ShortcutsItem::new("First or last event of the day", "home").or("end"))
+                    .item(ShortcutsItem::new("Add an event on a day", "enter"))
+                    .item(ShortcutsItem::new("Back to the day", "escape"));
                 let events = ShortcutsSection::new("Events")
                     .item(ShortcutsItem::new("Add event", "ctrl-n"))
-                    .item(ShortcutsItem::new("Open an event", "enter"))
-                    .item(ShortcutsItem::new("Undo deleting or declining", "ctrl-z"));
+                    .item(ShortcutsItem::new("Open an event", "enter").or("space"))
+                    .item(ShortcutsItem::new("Save from its notes", "ctrl-enter"))
+                    .item(ShortcutsItem::new(
+                        "Undo, or go on with an event you left",
+                        "ctrl-z",
+                    ));
                 ShortcutsDialog::new("shortcuts")
-                    .sections([going, events])
+                    .sections([going, events, month, week])
                     .focus_ring(&self.ring)
                     .phase(phase)
                     .on_close(close)
@@ -697,9 +725,12 @@ impl Diary {
             return Some(self.choices(("Calendar", own.collect()), window, cx));
         }
         let draft = self.draft.as_ref()?;
-        // A choice, and what choosing it does to the draft.
+        // A choice, and what choosing it does to the draft. Two can have the
+        // same name, as calendars can.
+        let made = Cell::new(0);
         let item = |name: SharedString, on: bool, choose: Rc<dyn Fn(&mut Draft)>| {
-            MenuItem::radio(format!("choice-{name}"), name, on).on_activate(Self::act(
+            let at = made.replace(made.get() + 1);
+            MenuItem::radio(format!("choice-{at}"), name, on).on_activate(Self::act(
                 cx,
                 move |diary, _, _| {
                     diary.refused = None;

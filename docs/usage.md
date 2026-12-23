@@ -53,6 +53,12 @@ The magnifying glass searches the titles, places and notes of your events.
 Click an event to see its details, then press Edit or Delete. After deleting,
 you can undo for a few seconds, with the button that appears or with Ctrl+Z.
 
+### Unfinished events
+
+If you close an event before saving it, a message offers Continue for a few
+seconds. Ctrl+Z does the same. If you quit Henday with an event unfinished, it
+offers to continue when you open it again.
+
 ### Repeating events
 
 An event can repeat every day, week, month or year, or in a way you choose under
@@ -127,26 +133,46 @@ A hidden group still syncs, but gives no alerts.
 
 ## Keyboard shortcuts
 
+These work anywhere in the window. They do nothing to the page while a dialog, a
+menu or an event is open over it.
+
 | Keys | What they do |
 | --- | --- |
 | Ctrl+N | Add an event |
-| Enter | Open an event |
-| Ctrl+Z | Undo deleting or declining |
+| Ctrl+Z | Undo deleting or declining, or go on with an event you left |
 | Ctrl+1 | Month |
 | Ctrl+2 | Week |
 | Ctrl+3 | Agenda |
 | Ctrl+T | Today |
 | Page Up | The month or week before |
 | Page Down | The month or week after |
-| Ctrl+F | Search |
+| Alt+Left | Back to Month, from a day you opened there |
+| Alt+Right | On to that day again |
+| Ctrl+F | Search, or close it from its field |
 | Ctrl+B | Show or hide the sidebar |
 | Ctrl+, | Settings |
 | Ctrl+? | Keyboard shortcuts |
+| Tab, Shift+Tab | The next or previous part of the window |
+| Escape | Close what's open, or go back one step |
 | Ctrl+W | Close the window |
 | Ctrl+Q | Quit |
 
-Tab moves between the parts of the window. The arrow keys move within a part,
-and Escape closes what's open.
+In the sidebar, Page Up and Page Down move only its small month or its list.
+
+The arrow keys move within a part of the window. Enter or Space opens an event.
+In an event's notes, Enter starts a new line and Ctrl+Enter saves.
+
+| Keys | In Month | In Week |
+| --- | --- | --- |
+| Left, Right | The day before or after | The day before or after, at about the same time |
+| Up, Down | The week before or after, or through a day's events | Through a day's events |
+| Home, End | The start or end of the week | The day's first or last event |
+| Shift+Page Up, Shift+Page Down | The year before or after | |
+| Enter on a day | Into its events, or opens its week if it has none | Adds an event |
+| Escape on an event | Back to its day | Back to its day |
+
+In search, Enter or Down goes to the first event found. Escape goes back to the
+field, then empties it, then closes the search.
 
 ## Touch
 

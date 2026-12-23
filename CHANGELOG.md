@@ -10,9 +10,36 @@ What changed in Henday, newest first.
 - The magnifying glass closes search as well as opening it.
 - Every button says what it does, and its keys, when you rest the pointer on it.
 - New icons, shared with Aera and Skiff.
+- Settings and signing in to iCloud fade from one to the other, as pages do in
+  the other apps.
+
+### Keyboard and screen readers
+
+- Agenda starts on its first event, and every shortcut works there.
+- Page Up and Page Down work in all three views, wherever you are on the page,
+  and go as far as the arrow buttons do.
+- Closing a dialog, a menu or an event puts you back where you opened it.
+- Escape goes back one step at a time. When you connect iCloud from Settings, it
+  goes back to Settings.
+- In search, Enter or Down goes to the first event found, and Escape goes back to
+  the search field.
+- Alt+Left goes back to Month from a day you opened there, and Alt+Right goes to
+  the day again.
+- Hiding the sidebar while you're in it takes you to the events.
+- Shortcuts do nothing to the page behind an open event or menu.
+- An event that's deleted, declined or hidden no longer stays selected.
+- Left and Right in Week keep to the same time from one week to the next.
+- Keyboard shortcuts lists all of them.
+- A screen reader can add an event from a day's heading in Week.
+- Screen readers say when saving or syncing goes wrong, what's wrong with what
+  you typed, and how many events a search found.
+- Two calendars with the same name no longer get mixed up in menus.
 
 ### Events
 
+- Quitting with an event unfinished no longer loses it. Henday offers to go on
+  with it when you open it again.
+- Ctrl+Z goes back to an event you closed without saving.
 - Pressing + opens the editor without putting an unnamed event in the week.
 
 ## 0.1.0, 2026-12-22

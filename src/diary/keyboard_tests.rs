@@ -1,0 +1,650 @@
+//! The window from the keyboard, and what a screen reader hears of it.
+
+use super::*;
+use henday_core::{Account, AccountId};
+use skaera::widgets::Style;
+use skaera::{Live, Role, TestAppContext, VisualTestContext, size};
+
+type Window<'a> = &'a mut VisualTestContext;
+
+fn open(cx: &mut TestAppContext, from: From, view: View) -> (Entity<Diary>, Window<'_>) {
+    cx.update(|cx| {
+        cx.set_global(Style::for_scheme("Inter".into(), false, 0x3584e4));
+        cx.set_animations_enabled(false);
+    });
+    let (diary, window) =
+        cx.add_window_view(|window, cx| Diary::new(from, Some(view), None, window, cx));
+    window.simulate_resize(size(px(1200.), px(900.)));
+    window.run_until_parked();
+    (diary, window)
+}
+
+fn sample(cx: &mut TestAppContext, view: View) -> (Entity<Diary>, Window<'_>) {
+    open(cx, From::Sample, view)
+}
+
+/// What's kept on the disk and online, and what's asked of the account.
+fn kept(
+    cx: &mut TestAppContext,
+    book: Book,
+    settings: Settings,
+) -> (
+    Entity<Diary>,
+    async_channel::Sender<News>,
+    async_channel::Sender<Heard>,
+    Window<'_>,
+) {
+    let (tasks, _) = std::sync::mpsc::channel();
+    let (asks, _) = std::sync::mpsc::channel();
+    let (tell, news) = async_channel::unbounded();
+    let (say, heard) = async_channel::unbounded();
+    let from = From::Kept {
+        tasks,
+        news,
+        asks,
+        heard,
+    };
+    let (diary, window) = open(cx, from, View::Week);
+    let loaded = News::Loaded(book, Vec::new(), settings);
+    tell.try_send(loaded).unwrap();
+    window.run_until_parked();
+    (diary, tell, say, window)
+}
+
+fn press(window: Window, keys: &str) {
+    window.simulate_keystrokes(keys);
+    window.run_until_parked();
+}
+
+/// What a screen reader says has the keyboard.
+fn focused(window: Window) -> String {
+    let node = window.a11y_focused();
+    node.and_then(|node| node.label().map(str::to_owned))
+        .unwrap_or_default()
+}
+
+/// Puts the keyboard on the control called `name`.
+#[track_caller]
+fn focus(window: Window, name: &str) {
+    for _ in 0..200 {
+        if focused(window) == name {
+            return;
+        }
+        window.update(|window, _| window.focus_next());
+    }
+    panic!("nothing called {name}");
+}
+
+fn has<T>(diary: &Entity<Diary>, window: Window, what: impl Fn(&Diary) -> T) -> T {
+    window.update(|_, cx| what(diary.read(cx)))
+}
+
+/// The cursor's event by its title, or none on a day.
+fn on_event(diary: &Entity<Diary>, window: Window) -> Option<String> {
+    has(diary, window, |diary| match &diary.cursor.place {
+        CalendarPlace::Event(id) => {
+            Some(diary.entry(id.parse().unwrap()).unwrap().title.to_string())
+        }
+        _ => None,
+    })
+}
+
+fn go_to_event(diary: &Entity<Diary>, window: Window, title: &str, date: Date) {
+    window.update(|_, cx| {
+        diary.update(cx, |diary, cx| {
+            let on = |entry: &&Entry| entry.title == title && entry.days().0 == date;
+            let id = diary.entries.iter().find(on).unwrap().id;
+            diary.move_to(&CalendarCursor::event(date, id.to_string()));
+            cx.notify();
+        })
+    });
+    window.run_until_parked();
+}
+
+fn december(day: i8) -> Date {
+    Date::constant(2026, 12, day)
+}
+
+#[skaera::test]
+fn the_agenda_starts_on_its_first_event(cx: &mut TestAppContext) {
+    let (diary, window) = sample(cx, View::Agenda);
+    assert_eq!(focused(window), "Nadia visiting, All day");
+    for (keys, view) in [
+        ("ctrl-1", View::Month),
+        ("ctrl-3", View::Agenda),
+        ("ctrl-2", View::Week),
+        ("ctrl-3", View::Agenda),
+    ] {
+        press(window, keys);
+        assert!(has(&diary, window, |diary| diary.view == view), "{keys}");
+    }
+    assert_eq!(focused(window), "Nadia visiting, All day");
+    press(window, "down");
+    let second = focused(window);
+    assert_ne!(second, "Nadia visiting, All day");
+    // Back on the one that was opened, and on the next once that's deleted.
+    press(window, "enter");
+    assert!(has(&diary, window, |diary| diary.card.open));
+    press(window, "escape");
+    assert_eq!(focused(window), second);
+    press(window, "up enter");
+    focus(window, "Delete");
+    press(window, "enter");
+    assert!(!focused(window).is_empty());
+    assert!(!focused(window).starts_with("Nadia"));
+    press(window, "ctrl-z");
+    assert!(has(&diary, window, |diary| diary.done.is_none()));
+    assert!(has(&diary, window, |diary| {
+        diary.shown().any(|entry| entry.title == "Nadia visiting")
+    }));
+}
+
+#[skaera::test]
+fn an_empty_agenda_still_takes_the_shortcuts(cx: &mut TestAppContext) {
+    let (diary, _tell, _say, window) = kept(cx, Book::default(), Settings::default());
+    press(window, "ctrl-3");
+    press(window, "ctrl-1");
+    assert!(has(&diary, window, |diary| diary.view == View::Month));
+}
+
+#[skaera::test]
+fn tab_goes_between_the_parts_of_the_window(cx: &mut TestAppContext) {
+    let (diary, window) = sample(cx, View::Week);
+    let start = focused(window);
+    press(window, "tab");
+    assert!(!window.update(|window, cx| diary.read(cx).page.is_focused(window)));
+    press(window, "shift-tab");
+    assert_eq!(focused(window), start);
+}
+
+#[skaera::test]
+fn the_sidebar_leaves_the_keyboard_on_the_events(cx: &mut TestAppContext) {
+    let (diary, window) = sample(cx, View::Week);
+    let events = focused(window);
+    focus(window, "Work");
+    press(window, "ctrl-b");
+    assert_eq!(focused(window), events);
+    press(window, "ctrl-b");
+    assert!(has(&diary, window, |diary| diary.flap == Some(true)));
+    assert_eq!(focused(window), events);
+}
+
+#[skaera::test]
+fn a_dialog_gives_the_keyboard_back_to_what_opened_it(cx: &mut TestAppContext) {
+    let (diary, window) = sample(cx, View::Week);
+    let events = focused(window);
+    for keys in ["ctrl-,", "ctrl-?"] {
+        press(window, keys);
+        assert!(has(&diary, window, |diary| diary.open.is_some()));
+        press(window, "escape");
+        assert!(has(&diary, window, |diary| diary.open.is_none()));
+        assert_eq!(focused(window), events, "{keys}");
+    }
+    for name in ["New calendar", "Invitations, 1 to answer"] {
+        focus(window, name);
+        press(window, "enter");
+        assert!(has(&diary, window, |diary| diary.open.is_some()), "{name}");
+        press(window, "escape");
+        assert!(has(&diary, window, |diary| diary.open.is_none()), "{name}");
+        assert_eq!(focused(window), name);
+    }
+    // From a menu, to the menu's button.
+    focus(window, "Menu");
+    press(window, "enter");
+    press(window, "end enter");
+    assert!(has(&diary, window, |diary| diary.open == Some(Open::Settings)));
+    press(window, "escape");
+    assert_eq!(focused(window), "Menu");
+}
+
+#[skaera::test]
+fn page_keys_go_by_what_the_buttons_do(cx: &mut TestAppContext) {
+    let (diary, window) = sample(cx, View::Week);
+    let date = |window: Window| has(&diary, window, |diary| diary.cursor.date);
+    press(window, "pagedown");
+    assert_eq!(date(window), december(28));
+    // From the header too.
+    focus(window, "Search");
+    press(window, "pageup");
+    assert_eq!(date(window), december(21));
+    press(window, "ctrl-3 pagedown");
+    assert_eq!(date(window), Date::constant(2027, 1, 1));
+    assert!(focused(window).starts_with("New Year’s Day"));
+    press(window, "pageup ctrl-1 pagedown");
+    assert_eq!(date(window), Date::constant(2027, 1, 1));
+    // A phone shows two days, and goes by weeks.
+    press(window, "ctrl-2 ctrl-t");
+    window.simulate_resize(size(px(400.), px(800.)));
+    window.run_until_parked();
+    press(window, "pagedown");
+    assert_eq!(date(window), december(28));
+    // The sidebar's own month goes by itself.
+    window.simulate_resize(size(px(1200.), px(900.)));
+    window.run_until_parked();
+    window.update(|window, cx| window.focus(&diary.read(cx).days));
+    press(window, "pagedown");
+    assert_eq!(date(window), december(28));
+    assert!(has(&diary, window, |diary| diary.browsing.is_some()));
+}
+
+#[skaera::test]
+fn a_search_goes_to_its_results_and_back(cx: &mut TestAppContext) {
+    let (diary, window) = sample(cx, View::Week);
+    let in_field = |window: Window| {
+        window.update(|window, cx| diary.read(cx).search.focus_handle(cx).is_focused(window))
+    };
+    press(window, "ctrl-f");
+    window.simulate_input("swim");
+    window.run_until_parked();
+    for keys in ["enter", "down"] {
+        press(window, keys);
+        let now = focused(window);
+        assert!(now.starts_with("Swim"), "{keys}: {now}");
+        press(window, "escape");
+        assert!(in_field(window));
+    }
+    let nodes = window.a11y_tree();
+    let found = nodes.iter().find(|node| {
+        node.role() == Role::Status && node.label().is_some_and(|says| says.ends_with("found"))
+    });
+    assert_eq!(found.unwrap().live(), Some(Live::Polite));
+    // Emptied, then closed.
+    press(window, "escape");
+    assert!(has(&diary, window, |diary| diary.searching));
+    press(window, "escape");
+    assert!(!has(&diary, window, |diary| diary.searching));
+    assert!(window.update(|window, cx| diary.read(cx).page.is_focused(window)));
+    // Nothing found, Enter stays where it is.
+    press(window, "ctrl-f");
+    window.simulate_input("zzz");
+    press(window, "enter");
+    assert!(in_field(window));
+}
+
+#[skaera::test]
+fn the_cursor_leaves_an_event_that_goes(cx: &mut TestAppContext) {
+    let (diary, window) = sample(cx, View::Week);
+    go_to_event(&diary, window, "Planning 2027", december(22));
+    assert!(on_event(&diary, window).is_some());
+    window.update(|_, cx| {
+        diary.update(cx, |diary, cx| {
+            let work = diary.sources.iter().position(|one| one.name == "Work");
+            diary.show_source(work.unwrap(), false);
+            cx.notify();
+        })
+    });
+    window.run_until_parked();
+    assert_eq!(on_event(&diary, window), None);
+    // Enter adds one on the day, as from its heading.
+    press(window, "enter");
+    assert!(has(&diary, window, |diary| diary.card.open
+        && diary.card.what == Some(Card::Draft)));
+}
+
+#[skaera::test]
+fn a_week_goes_on_at_the_same_time(cx: &mut TestAppContext) {
+    let (diary, window) = sample(cx, View::Week);
+    go_to_event(&diary, window, "Film at the Rio", december(27));
+    // Past the week's end and back.
+    press(window, "right");
+    assert_eq!(has(&diary, window, |diary| diary.cursor.date), december(28));
+    press(window, "right left left");
+    assert_eq!(has(&diary, window, |diary| diary.cursor.date), december(27));
+    go_to_event(&diary, window, "Demo day", december(15));
+    press(window, "escape");
+    assert_eq!(on_event(&diary, window), None);
+    // Two days on a phone: every other press is past the edge.
+    window.simulate_resize(size(px(400.), px(800.)));
+    go_to_event(&diary, window, "Planning 2027", december(22));
+    press(window, "right");
+    assert_eq!(on_event(&diary, window).as_deref(), Some("Food shop"));
+    press(window, "right");
+    assert_eq!(on_event(&diary, window).as_deref(), Some("Carol service"));
+}
+
+#[skaera::test]
+fn shortcuts_leave_the_page_under_a_card_alone(cx: &mut TestAppContext) {
+    let (diary, window) = sample(cx, View::Week);
+    let still = |window: Window, over: &str| {
+        press(window, "ctrl-1 ctrl-3 ctrl-t ctrl-b ctrl-f ctrl-, pagedown");
+        assert!(
+            has(&diary, window, |diary| {
+                diary.view == View::Week
+                    && diary.cursor.date == december(22)
+                    && diary.flap.is_none()
+                    && !diary.searching
+                    && diary.open.is_none()
+            }),
+            "{over}"
+        );
+    };
+    go_to_event(&diary, window, "Planning 2027", december(22));
+    press(window, "enter");
+    still(window, "an event");
+    assert!(has(&diary, window, |diary| diary.card.open));
+    press(window, "escape");
+    assert_eq!(on_event(&diary, window).as_deref(), Some("Planning 2027"));
+    for name in ["Menu", "Name and colour of Home"] {
+        focus(window, name);
+        press(window, "enter");
+        still(window, name);
+        press(window, "escape");
+        assert_eq!(focused(window), name);
+    }
+}
+
+#[skaera::test]
+fn escape_closes_one_thing_at_a_time(cx: &mut TestAppContext) {
+    let (diary, _tell, say, window) = kept(cx, sample::book(), Settings::default());
+    // A menu in Settings, then Settings.
+    press(window, "ctrl-,");
+    focus(window, "Open on");
+    press(window, "enter");
+    assert!(has(&diary, window, |diary| diary.choosing.open));
+    press(window, "escape");
+    assert!(has(&diary, window, |diary| !diary.choosing.open
+        && diary.open == Some(Open::Settings)));
+    // Signing in goes back to where it was opened.
+    window.update(|_, cx| {
+        diary.update(cx, |diary, cx| {
+            diary.show_settings(Page::Sources);
+            cx.notify();
+        })
+    });
+    focus(window, "Connect");
+    press(window, "enter");
+    assert!(has(&diary, window, |diary| diary.open == Some(Open::SignIn)));
+    press(window, "escape");
+    assert!(has(&diary, window, |diary| diary.open == Some(Open::Settings)));
+    assert_eq!(focused(window), "Connect");
+    press(window, "enter alt-left");
+    assert_eq!(focused(window), "Connect");
+    press(window, "escape");
+    assert!(has(&diary, window, |diary| diary.open.is_none()));
+    drop(say);
+}
+
+#[skaera::test]
+fn a_day_opened_from_the_month_goes_back_to_it(cx: &mut TestAppContext) {
+    let (diary, window) = sample(cx, View::Month);
+    let now = |window: Window| has(&diary, window, |diary| (diary.view, diary.cursor.date));
+    // A day with nothing on it.
+    window.update(|_, cx| {
+        diary.update(cx, |diary, cx| {
+            diary.move_to(&CalendarCursor::day(december(13)));
+            cx.notify();
+        })
+    });
+    for back in ["alt-left", "escape"] {
+        press(window, "enter");
+        assert_eq!(now(window), (View::Week, december(13)));
+        press(window, "right");
+        press(window, back);
+        assert_eq!(now(window), (View::Month, december(13)), "{back}");
+    }
+    press(window, "alt-right");
+    assert_eq!(now(window), (View::Week, december(13)));
+    // Chosen itself, a week has nothing to go back to.
+    press(window, "ctrl-2 alt-left escape");
+    assert_eq!(now(window).0, View::Week);
+}
+
+#[skaera::test]
+fn what_goes_wrong_is_announced(cx: &mut TestAppContext) {
+    let account = Account {
+        id: AccountId("one".into()),
+        user: "me@example.com".into(),
+    };
+    let mut book = sample::book();
+    book.accounts.push(account.clone());
+    let (_diary, tell, _say, window) = kept(cx, book, Settings::default());
+    let live = |window: Window, words: &str| {
+        let nodes = window.a11y_tree();
+        let node = nodes.iter().find(|node| node.label() == Some(words));
+        node.unwrap_or_else(|| panic!("no {words}")).live()
+    };
+    assert_eq!(live(window, "Syncing with iCloud"), None);
+    tell.try_send(News::Saved(false)).unwrap();
+    window.run_until_parked();
+    assert_eq!(
+        live(window, "Couldn’t save, trying again"),
+        Some(Live::Polite)
+    );
+}
+
+#[skaera::test]
+fn calendars_with_one_name_can_each_be_chosen(cx: &mut TestAppContext) {
+    let mut book = Book::default();
+    for _ in 0..2 {
+        book.add_calendar("Home", henday_core::Colour::Accent(0));
+    }
+    let (diary, _tell, _say, window) = kept(cx, book, Settings::default());
+    press(window, "ctrl-n");
+    focus(window, "Calendar: Home");
+    press(window, "enter");
+    assert!(has(&diary, window, |diary| diary.choosing.open));
+    let second = window.debug_bounds("choices-choice-1").expect("the second");
+    assert_ne!(Some(second), window.debug_bounds("choices-choice-0"));
+    press(window, "down enter");
+    assert!(has(&diary, window, |diary| {
+        diary.draft.as_ref().unwrap().calendar == 1
+    }));
+    assert_eq!(focused(window), "Calendar: Home");
+}
+
+#[skaera::test]
+fn the_date_picker_has_the_keyboard_to_itself(cx: &mut TestAppContext) {
+    let (diary, window) = sample(cx, View::Week);
+    press(window, "ctrl-n");
+    let first = has(&diary, window, |diary| diary.draft.as_ref().unwrap().first);
+    let starts = format!("Starts: {}", editor::day(first));
+    focus(window, &starts);
+    press(window, "enter");
+    window.update(|window, cx| {
+        let diary = diary.read(cx);
+        assert!(diary.picker_days.is_focused(window));
+        assert!(!diary.days.is_focused(window));
+    });
+    press(window, "right enter");
+    let now = has(&diary, window, |diary| diary.draft.as_ref().unwrap().first);
+    assert_eq!(now, plus(first, 1));
+    // The page is where it was.
+    assert!(has(&diary, window, |diary| diary.browsing.is_none()));
+}
+
+#[skaera::test]
+fn what_was_being_written_is_gone_back_to_and_left(cx: &mut TestAppContext) {
+    let (diary, window) = sample(cx, View::Week);
+    let events =
+        |window: Window| window.update(|window, cx| diary.read(cx).page.is_focused(window));
+    let writing = |window: Window| {
+        window.update(|window, cx| {
+            let diary = diary.read(cx);
+            let title = &diary.draft.as_ref().unwrap().title;
+            diary.card.open && title.focus_handle(cx).is_focused(window)
+        })
+    };
+    press(window, "ctrl-n");
+    window.simulate_input("Tea");
+    press(window, "escape");
+    assert!(events(window));
+    focus(window, "Continue");
+    press(window, "enter");
+    assert!(writing(window));
+    press(window, "escape");
+    assert!(!has(&diary, window, |diary| diary.card.open));
+    assert!(!focused(window).is_empty());
+    // One of a series asks how much of it, and Escape goes back to it.
+    go_to_event(&diary, window, "Stand-up", december(22));
+    window.update(|window, cx| window.focus(&diary.read(cx).page));
+    press(window, "enter");
+    focus(window, "Edit");
+    press(window, "enter");
+    window.simulate_input("s");
+    press(window, "enter");
+    assert!(has(&diary, window, |diary| diary.open == Some(Open::Scope)));
+    press(window, "escape");
+    assert!(has(&diary, window, |diary| diary.card.open));
+    assert!(writing(window));
+    press(window, "enter");
+    press(window, "enter");
+    assert!(has(&diary, window, |diary| diary.open.is_none()
+        && !diary.card.open));
+    assert!(events(window));
+}
+
+#[skaera::test]
+fn the_keyboard_goes_back_with_animations_too(cx: &mut TestAppContext) {
+    let (diary, window) = sample(cx, View::Agenda);
+    window.update(|_, cx| cx.set_animations_enabled(true));
+    let event = focused(window);
+    press(window, "enter");
+    focus(window, "Edit");
+    press(window, "enter escape");
+    assert!(has(&diary, window, |diary| !diary.card.open));
+    assert_eq!(focused(window), event);
+    press(window, "ctrl-, escape");
+    assert_eq!(focused(window), event);
+}
+
+#[skaera::test]
+fn a_phones_sheets_give_the_keyboard_back(cx: &mut TestAppContext) {
+    let (diary, window) = sample(cx, View::Agenda);
+    window.simulate_resize(size(px(400.), px(800.)));
+    window.run_until_parked();
+    let event = focused(window);
+    press(window, "enter");
+    assert!(has(&diary, window, |diary| matches!(
+        diary.open,
+        Some(Open::Event(_))
+    )));
+    press(window, "escape");
+    assert_eq!(focused(window), event);
+    let calendars = "Calendars, with invitations to answer";
+    focus(window, calendars);
+    press(window, "enter");
+    focus(window, "Invitations, 1 to answer");
+    press(window, "enter escape");
+    assert!(has(&diary, window, |diary| diary.open.is_none()));
+    assert_eq!(focused(window), calendars);
+}
+
+#[skaera::test]
+fn the_shortcuts_dialog_says_how_to_go_back(cx: &mut TestAppContext) {
+    let (_, window) = sample(cx, View::Week);
+    press(window, "ctrl-?");
+    let nodes = window.a11y_tree();
+    let mut labels = nodes.iter().filter_map(|node| node.label());
+    assert!(labels.any(|label| label.contains("Back to Month")));
+}
+
+/// What's kept of the event being written, as it would be on the disk.
+fn unfinished(diary: &Entity<Diary>, window: Window) -> Settings {
+    window.update(|_, cx| diary.update(cx, |diary, cx| diary.keep_draft(cx)));
+    let settings = has(diary, window, |diary| diary.settings.clone());
+    Settings::read(Some(&serde_json::to_string(&settings).unwrap()))
+}
+
+fn title(diary: &Entity<Diary>, window: Window) -> String {
+    window.update(|_, cx| {
+        let draft = diary.read(cx).draft.as_ref().unwrap();
+        draft.title.read(cx).text().to_owned()
+    })
+}
+
+#[skaera::test]
+fn an_event_left_unfinished_is_there_the_next_time(cx: &mut TestAppContext) {
+    let (diary, window) = sample(cx, View::Week);
+    press(window, "ctrl-n");
+    assert_eq!(unfinished(&diary, window).unfinished, None);
+    window.simulate_input("Tea");
+    let settings = unfinished(&diary, window);
+    let left = settings.unfinished.clone().unwrap();
+    assert_eq!(left.event, None);
+    let book = has(&diary, window, |diary| diary.book.clone());
+
+    let (diary, _tell, _say, window) = kept(cx, book, settings);
+    assert!(!has(&diary, window, |diary| diary.card.open));
+    press(window, "ctrl-z");
+    assert!(has(&diary, window, |diary| diary.card.open));
+    assert_eq!(title(&diary, window), "Tea");
+    assert_eq!(unfinished(&diary, window).unfinished, Some(left));
+    // Once it's added there's nothing left over.
+    let before = has(&diary, window, |diary| diary.book.events.len());
+    press(window, "enter");
+    assert_eq!(
+        has(&diary, window, |diary| diary.book.events.len()),
+        before + 1
+    );
+    assert_eq!(unfinished(&diary, window).unfinished, None);
+}
+
+#[skaera::test]
+fn a_change_left_unfinished_is_still_to_that_event(cx: &mut TestAppContext) {
+    let (diary, window) = sample(cx, View::Week);
+    go_to_event(&diary, window, "Stand-up", december(22));
+    window.update(|window, cx| window.focus(&diary.read(cx).page));
+    press(window, "enter");
+    focus(window, "Edit");
+    press(window, "enter");
+    window.simulate_input(", later");
+    let settings = unfinished(&diary, window);
+    let (event, at) = settings.unfinished.clone().unwrap().event.unwrap();
+    assert_eq!(at.date(), december(22));
+    let mut book = has(&diary, window, |diary| diary.book.clone());
+
+    let (diary, _tell, _say, window) = kept(cx, book.clone(), settings.clone());
+    press(window, "ctrl-z");
+    assert_eq!(title(&diary, window), "Stand-up, later");
+    let same = |diary: &Diary| {
+        let id = diary.draft.as_ref().unwrap().id?;
+        let one = &diary.entry(id).unwrap().one;
+        Some((one.event.clone(), one.at))
+    };
+    assert_eq!(has(&diary, window, same), Some((event.clone(), at)));
+
+    // Its event went meanwhile, so it's a new one: nothing typed is lost.
+    book.events.retain(|there| there.id != event);
+    let (diary, _tell, _say, window) = kept(cx, book, settings);
+    press(window, "ctrl-z");
+    assert_eq!(title(&diary, window), "Stand-up, later");
+    assert_eq!(has(&diary, window, same), None);
+}
+
+#[skaera::test]
+fn an_event_thats_let_go_of_isnt_offered_again(cx: &mut TestAppContext) {
+    let (diary, window) = sample(cx, View::Week);
+    press(window, "ctrl-n");
+    window.simulate_input("Tea");
+    press(window, "escape");
+    // Not yet: its message is still there.
+    assert!(unfinished(&diary, window).unfinished.is_some());
+    window.executor().advance_clock(Duration::from_secs(20));
+    window.run_until_parked();
+    assert_eq!(
+        has(&diary, window, |diary| diary.settings.unfinished.clone()),
+        None
+    );
+}
+
+#[skaera::test]
+fn a_screen_reader_adds_an_event_from_a_days_heading(cx: &mut TestAppContext) {
+    let (diary, window) = sample(cx, View::Week);
+    let heading = |node: &skaera::accesskit::Node| {
+        let day = |label: &str| label.starts_with("Wednesday 23 December");
+        node.role() == Role::Button && node.label().is_some_and(day)
+    };
+    let nodes = window.a11y_tree_with_ids();
+    let (target_node, _) = nodes.iter().rfind(|(_, node)| heading(node)).unwrap();
+    window.a11y_action(skaera::accesskit::ActionRequest {
+        action: skaera::AccessibleAction::Click,
+        target_tree: skaera::accesskit::TreeId::ROOT,
+        target_node: *target_node,
+        data: None,
+    });
+    assert!(has(&diary, window, |diary| diary.card.open));
+    assert_eq!(
+        has(&diary, window, |diary| diary.draft.as_ref().unwrap().first),
+        december(23)
+    );
+}

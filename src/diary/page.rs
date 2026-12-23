@@ -456,6 +456,7 @@ impl Diary {
             .child(self.calendars(style, window, cx));
         div()
             .id("sidebar-section")
+            .track_focus(&self.side)
             .size_full()
             .flex()
             .flex_col()
@@ -476,10 +477,17 @@ impl Diary {
                         StatusIndicator::new("status", words)
                             .colour(colour)
                             .muted(true)
+                            .when(self.in_trouble(), StatusIndicator::announced)
                             .build(style),
                     ),
             )
             .focus_section()
+    }
+
+    /// Whether how the calendars are doing is something to be told of. Not
+    /// each time they sync, which is every few minutes.
+    pub(super) fn in_trouble(&self) -> bool {
+        matches!(self.kept, Kept::Unsaved | Kept::Failed(_)) || self.sync_failed()
     }
 
     /// How the calendars are doing, at the foot of the sidebar: what's
@@ -730,9 +738,9 @@ impl Diary {
             cx,
             move |diary, style, _, cx| {
                 let days = diary.agenda_days(&words);
-                let groups = days.iter();
-                let groups =
-                    groups.map(|(day, entries)| diary.group(*day, entries, phone, style, cx));
+                let groups = days.iter().enumerate().map(|(at, (day, entries))| {
+                    diary.group(*day, entries, at == 0, phone, style, cx)
+                });
                 div()
                     .flex()
                     .flex_col()
@@ -746,7 +754,7 @@ impl Diary {
     }
 
     /// A month's events from the cursor's day on, or those a search found.
-    fn agenda_days(&self, words: &str) -> Vec<(Date, Vec<&Entry>)> {
+    pub(super) fn agenda_days(&self, words: &str) -> Vec<(Date, Vec<&Entry>)> {
         match words.is_empty() {
             true => agenda(self.shown(), self.cursor.date, 31),
             false => {
@@ -758,6 +766,21 @@ impl Diary {
                 agenda(found, Date::MIN, i32::from(i16::MAX) * 200)
             }
         }
+    }
+
+    /// How many a search found, for screen readers alone: anyone else sees.
+    fn found_words(&self, words: &str) -> Stateful<Div> {
+        let days = self.agenda_days(words);
+        let found = match days.iter().map(|(_, entries)| entries.len()).sum() {
+            0 => "Nothing found".to_owned(),
+            1 => "1 event found".to_owned(),
+            many => format!("{many} events found"),
+        };
+        div()
+            .id("found")
+            .role(skaera::Role::Status)
+            .aria_live(skaera::Live::Polite)
+            .aria_label(found)
     }
 
     /// Rows down the middle of the page, scrolled.
@@ -782,18 +805,21 @@ impl Diary {
             .focus_section()
     }
 
-    /// A day's events, as rows.
+    /// A day's events, as rows. The keyboard starts on the `first` day's
+    /// first.
     fn group(
         &self,
         day: Date,
         entries: &[&Entry],
+        first: bool,
         phone: bool,
         style: &Style,
         cx: &Context<Self>,
     ) -> Div {
-        let rows = entries
-            .iter()
-            .map(|entry| self.row(day, entry, phone, style, cx));
+        let rows = entries.iter().enumerate().map(|(at, entry)| {
+            let row = self.row(day, entry, phone, style, cx);
+            row.when(first && at == 0, |row| row.track_focus(&self.first))
+        });
         PreferencesGroup::new()
             .heading(day_title(day, self.today()))
             .rows(rows)
@@ -893,7 +919,7 @@ impl Diary {
             move |diary, style, _, cx| diary.view_bar(room, style, cx).into_any_element(),
         );
         let words = self.search.read(cx).text().trim().to_owned();
-        let found = self.searching && !words.is_empty();
+        let found = self.found(cx);
         let section = |view: Stateful<Div>| {
             div()
                 .id("events-section")
@@ -972,6 +998,7 @@ impl Diary {
                     .id("search-section")
                     .flex_none()
                     .child(bar)
+                    .children(found.then(|| self.found_words(&words)))
                     .focus_section(),
             )
             .child(
@@ -1010,9 +1037,10 @@ impl Render for Diary {
         let phone = room == Room::Phone;
         self.phone = phone;
         self.reach_on();
+        self.check_cursor();
         // Widened, the window has its sidebar for them.
         if !phone && self.open == Some(Open::Calendars) {
-            self.close_dialog(window);
+            self.close_dialog();
         }
         let side = (!phone).then(|| self.side(&style, window, cx));
         let events = self.events_page(room, &style, window, cx);
@@ -1032,6 +1060,7 @@ impl Render for Diary {
         let menu = self.menu(window, cx);
         let surface: Stateful<Div> = div()
             .id("surface")
+            .track_focus(&self.surface)
             .relative()
             .size_full()
             .bg(style.main)
@@ -1039,6 +1068,7 @@ impl Render for Diary {
             .font_family(style.font.clone())
             .text_size(text::BODY.px())
             .font_weight(FontWeight::MEDIUM)
+            .capture_key_down(cx.listener(Self::first_keys))
             .on_key_down(cx.listener(Self::keys))
             .child(split)
             .children(card)
@@ -1056,10 +1086,10 @@ impl Render for Diary {
                     .child(
                         ToastOverlay::new(&self.toasts)
                             .palette(&raised)
-                            .on_action(cx.listener(|diary, action: &ToastAction, window, cx| {
+                            .on_action(cx.listener(|diary, action: &ToastAction, _, cx| {
                                 match action.action.as_ref() {
                                     "undo" => diary.undo(cx),
-                                    "write-on" => diary.write_on(window),
+                                    "write-on" => diary.go_on(cx),
                                     _ => {}
                                 }
                                 cx.notify();
