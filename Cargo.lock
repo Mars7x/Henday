@@ -518,7 +518,7 @@ checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 [[package]]
 name = "blade-graphics"
 version = "0.7.0"
-source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.24#49e956b04435313b6074f45e19b70494e56cc3be"
+source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.24#a11a20399d414c6714269ba3b4be2ec1c840fd33"
 dependencies = [
  "ash",
  "ash-window",
@@ -539,7 +539,7 @@ dependencies = [
 [[package]]
 name = "blade-macros"
 version = "0.3.0"
-source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.24#49e956b04435313b6074f45e19b70494e56cc3be"
+source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.24#a11a20399d414c6714269ba3b4be2ec1c840fd33"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -549,7 +549,7 @@ dependencies = [
 [[package]]
 name = "blade-util"
 version = "0.3.0"
-source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.24#49e956b04435313b6074f45e19b70494e56cc3be"
+source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.24#a11a20399d414c6714269ba3b4be2ec1c840fd33"
 dependencies = [
  "blade-graphics",
  "bytemuck",
@@ -1226,7 +1226,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2209,7 +2209,7 @@ dependencies = [
 [[package]]
 name = "kbvm"
 version = "0.2.0"
-source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.24#49e956b04435313b6074f45e19b70494e56cc3be"
+source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.24#a11a20399d414c6714269ba3b4be2ec1c840fd33"
 dependencies = [
  "arrayvec",
  "bstr",
@@ -3350,7 +3350,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3571,7 +3571,7 @@ checksum = "56199f7ddabf13fe5074ce809e7d3f42b42ae711800501b5b16ea82ad029c39d"
 [[package]]
 name = "skaera"
 version = "2026.12.24"
-source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.24#49e956b04435313b6074f45e19b70494e56cc3be"
+source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.24#a11a20399d414c6714269ba3b4be2ec1c840fd33"
 dependencies = [
  "skaera-core",
  "skaera-wayland",
@@ -3581,7 +3581,7 @@ dependencies = [
 [[package]]
 name = "skaera-core"
 version = "2026.12.24"
-source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.24#49e956b04435313b6074f45e19b70494e56cc3be"
+source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.24#a11a20399d414c6714269ba3b4be2ec1c840fd33"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -3629,7 +3629,7 @@ dependencies = [
 [[package]]
 name = "skaera-decode"
 version = "2026.12.24"
-source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.24#49e956b04435313b6074f45e19b70494e56cc3be"
+source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.24#a11a20399d414c6714269ba3b4be2ec1c840fd33"
 dependencies = [
  "bytemuck",
  "fast_image_resize",
@@ -3653,7 +3653,7 @@ dependencies = [
 [[package]]
 name = "skaera-macros"
 version = "2026.12.24"
-source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.24#49e956b04435313b6074f45e19b70494e56cc3be"
+source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.24#a11a20399d414c6714269ba3b4be2ec1c840fd33"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3663,7 +3663,7 @@ dependencies = [
 [[package]]
 name = "skaera-render"
 version = "2026.12.24"
-source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.24#49e956b04435313b6074f45e19b70494e56cc3be"
+source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.24#a11a20399d414c6714269ba3b4be2ec1c840fd33"
 dependencies = [
  "anyhow",
  "blade-graphics",
@@ -3682,7 +3682,7 @@ dependencies = [
 [[package]]
 name = "skaera-wayland"
 version = "2026.12.24"
-source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.24#49e956b04435313b6074f45e19b70494e56cc3be"
+source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.24#a11a20399d414c6714269ba3b4be2ec1c840fd33"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -3715,7 +3715,7 @@ dependencies = [
 [[package]]
 name = "skaera-widgets"
 version = "2026.12.24"
-source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.24#49e956b04435313b6074f45e19b70494e56cc3be"
+source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.24#a11a20399d414c6714269ba3b4be2ec1c840fd33"
 dependencies = [
  "ashpd 0.11.0",
  "async-io",
@@ -3960,7 +3960,7 @@ dependencies = [
 [[package]]
 name = "taffy"
 version = "0.9.0"
-source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.24#49e956b04435313b6074f45e19b70494e56cc3be"
+source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.24#a11a20399d414c6714269ba3b4be2ec1c840fd33"
 dependencies = [
  "arrayvec",
  "grid",
@@ -3978,7 +3978,7 @@ dependencies = [
  "getrandom 0.3.4",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4578,7 +4578,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]
