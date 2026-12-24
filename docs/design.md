@@ -21,13 +21,13 @@ this page lists only the choices that are Henday's own.
 - The main menu ends with Keyboard shortcuts, About Henday, then Settings.
 
 In a narrow window the sidebar covers the page, the views move to the foot, and
-the week becomes a strip of days over one day's hours.
+the week becomes a strip of days over two days' hours.
 
 ## Views
 
 - Month and week go on without end, by scrolling or swiping.
 - Words that don't fit fade out at the end. They aren't cut with dots.
-- An event that overlaps another sits beside it, sharing the day's width.
+- An event that overlaps another is set in over it, clear of its title.
 - An all-day event is a bar across the days it covers.
 - An invitation that isn't answered is an outline. A filled event is one you're
   going to, or your own.

@@ -36,8 +36,8 @@ workspace = true
 [dependencies]
 henday-core = { path = "crates/henday-core" }
 henday-icloud = { path = "crates/henday-icloud" }
-# Skaera, the UI toolkit, checked out beside this.
-skaera = { path = "../skaera/crates/skaera" }
+# Skaera, the UI toolkit, at a release of its own.
+skaera = { git = "https://github.com/Mars7x/Skaera", tag = "v2026.12.24" }
 jiff.workspace = true
 async-channel = "2"
 dirs = "5"
@@ -53,7 +53,7 @@ thiserror = "2"
 ashpd = { version = "0.11", default-features = false, features = ["async-std"] }
 
 [dev-dependencies]
-skaera = { path = "../skaera/crates/skaera", features = ["test-support"] }
+skaera = { git = "https://github.com/Mars7x/Skaera", tag = "v2026.12.24", features = ["test-support"] }
 tempfile = "3"
 
 # Optimised across crates, the lighter way: as one program ("fat") it needs

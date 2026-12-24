@@ -6669,8 +6669,23 @@
         "dest-filename": ".cargo-checksum.json"
     },
     {
+        "type": "git",
+        "url": "https://github.com/Mars7x/Skaera",
+        "tag": "v2026.12.24",
+        "commit": "cac78feed99a0269b379f364ecd44c22d8a3fd81",
+        "dest": "cargo/skaera"
+    },
+    {
+        "type": "shell",
+        "dest": "cargo/skaera",
+        "commands": [
+            "mv vendor/* crates/",
+            "for crate in crates/*/; do echo '{\"package\":null,\"files\":{}}' > \"$crate/.cargo-checksum.json\"; done"
+        ]
+    },
+    {
         "type": "inline",
-        "contents": "[source.vendored-sources]\ndirectory = \"cargo/vendor\"\n\n[source.crates-io]\nreplace-with = \"vendored-sources\"\n",
+        "contents": "[source.vendored-sources]\ndirectory = \"cargo/vendor\"\n\n[source.crates-io]\nreplace-with = \"vendored-sources\"\n\n[source.\"git+https://github.com/Mars7x/Skaera?tag=v2026.12.24\"]\ngit = \"https://github.com/Mars7x/Skaera\"\ntag = \"v2026.12.24\"\nreplace-with = \"skaera\"\n\n[source.skaera]\ndirectory = \"cargo/skaera/crates\"\n",
         "dest": "cargo",
         "dest-filename": "config"
     }
