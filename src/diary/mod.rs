@@ -328,6 +328,8 @@ pub struct Diary {
     colour: Hsla,
     mixing: bool,
     searching: bool,
+    /// Whether the focus ring showed as the search opened.
+    lit_before: bool,
     search: Entity<TextInput>,
     scroll: ScrollHandle,
     bar: ScrollBar,
@@ -481,6 +483,7 @@ impl Diary {
             colour: Hsla::default(),
             mixing: false,
             searching: false,
+            lit_before: false,
             search,
             scroll,
             bar: ScrollBar::default(),
@@ -1551,12 +1554,20 @@ impl Diary {
     }
 
     fn set_searching(&mut self, searching: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let in_field = self.search.focus_handle(cx).is_focused(window);
+        if searching && !in_field {
+            self.lit_before = window.focus_was_visible();
+        }
         self.searching = searching;
         if searching {
             window.focus(&self.search.focus_handle(cx));
         } else {
             self.search.update(cx, TextInput::clear);
             self.focus_events(window, cx);
+            // Nothing lights that wasn't lit as it opened.
+            if in_field {
+                window.set_focus_visible(self.lit_before);
+            }
         }
     }
 }

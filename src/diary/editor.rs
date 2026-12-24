@@ -106,6 +106,7 @@ impl Diary {
                 .m(px(-RING))
                 .p(px(RING))
                 .overflow_y_scroll()
+                .still_when_whole()
                 .child(self.lines(draft, style, window, cx))
                 .into_any_element(),
             div().flex_none().flex().child(keep).into_any_element(),

@@ -10,22 +10,32 @@ What changed in Henday, newest first.
 - A new app icon: a brown hen, its page showing today in red.
 - The magnifying glass closes search as well as opening it.
 - Every button says what it does, and its keys, when you rest the pointer on it.
-- The search bar settles in without shaking the page.
+- Search has no × in it. Escape empties it, and closing it no longer lights what's
+  behind.
+- The search bar drops into place without a bounce, and without shaking the page.
+- Menus, dialogs, sheets and highlights move smoothly every time, even just after a
+  pause.
 - Menus and cards grow out of the pointer or the button that opens them.
 - The chosen toggle or tab slides to the next one, and every highlight fades in and
   out.
 - The accent keeps the hue you chose on your desktop. Yellow used to come out
   green.
+- Highlights under the pointer are equally clear everywhere, quicker, and always
+  rounded. What's chosen lights too.
+- Dragging any button in the header moves the window, the menu's and Close too. Menus
+  open as you let go.
+- Everything that scrolls bounces at its ends, on a touchpad or a touchscreen.
 - New icons, shared with Jellyfiche and Cubby.
 - Closing Settings with Escape no longer lights the menu button.
-- Menus and sheets move more smoothly, and nothing is blurred.
+- Nothing is blurred.
 - Tooltips show for the pointer, not as you move with the keyboard.
 - Settings and signing in to iCloud fade from one to the other, as pages do in
   the other apps.
 
 ### Keyboard and screen readers
 
-- The focus ring stands clear of its item, and slides from one to the next.
+- The focus ring stands clear of its item, and is on the next one at once. A key with
+  nowhere to go gives it a small nudge.
 - Agenda starts on its first event, and every shortcut works there.
 - Page Up and Page Down work in all three views, wherever you are on the page,
   and go as far as the arrow buttons do.

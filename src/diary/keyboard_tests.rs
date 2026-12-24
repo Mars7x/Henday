@@ -648,3 +648,16 @@ fn a_screen_reader_adds_an_event_from_a_days_heading(cx: &mut TestAppContext) {
         december(23)
     );
 }
+
+/// Closed, the search lights nothing that wasn't lit as it opened.
+#[skaera::test]
+fn closing_search_lights_only_what_was_lit(cx: &mut TestAppContext) {
+    let (_, window) = sample(cx, View::Month);
+    let lit = |window: Window| window.update(|window, _| window.focus_visible());
+    press(window, "ctrl-f escape");
+    assert!(!lit(window), "nothing is lit");
+    press(window, "down");
+    assert!(lit(window));
+    press(window, "ctrl-f escape");
+    assert!(lit(window), "back to what was lit");
+}
