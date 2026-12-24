@@ -6,6 +6,10 @@ What changed in Henday, newest first.
 
 ### The window
 
+- The scroll bar is thinner and lighter, and squashes against its end as a page
+  bounces.
+- A menu too tall for the screen scrolls right to its edges, with the scroll bar
+  showing.
 - About Henday, in the main menu.
 - A new app icon: a brown hen, its page showing today in red.
 - The magnifying glass closes search as well as opening it.
@@ -34,6 +38,13 @@ What changed in Henday, newest first.
 
 ### Keyboard and screen readers
 
+- An arrow at the end of the sidebar no longer scrolls the page beside it.
+- A page or sidebar that fits its window stays still under a swipe, where it bounced and
+  hitched.
+- In the small calendar, the focus ring is clear of the chosen day.
+- Highlights fade in without a flash at the start.
+- An item lights as the focus ring opens round it, not ahead of it.
+- In Settings, the focus ring goes round a whole row, one with a switch too.
 - The focus ring stands clear of its item, and is on the next one at once. A key with
   nowhere to go gives it a small nudge.
 - Agenda starts on its first event, and every shortcut works there.
