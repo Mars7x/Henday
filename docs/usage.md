@@ -35,7 +35,7 @@ Scroll or swipe to go on to other days. The arrows at the foot of the window go
 one month or week at a time, and Today brings you back.
 
 The sidebar lists your calendars. In a narrow window it's behind the button at
-the top left, and the week view shows a day at a time.
+the top left, and the week view shows two days at a time.
 
 The magnifying glass searches the titles, places and notes of your events.
 

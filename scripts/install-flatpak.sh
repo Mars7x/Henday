@@ -1,16 +1,9 @@
 #!/bin/sh
 # Builds Henday's Flatpak from this checkout and installs it for the current
-# user. Fetches Skaera (the UI toolkit) beside this checkout the first time,
-# and Flathub's builder if it isn't installed. Rust and everything else come
+# user. Installs Flathub's builder if it isn't there. Rust and everything else come
 # from the Flatpak SDK, so the computer needs only flatpak and git.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
-
-skaera=$(dirname "$root")/skaera
-if [ ! -d "$skaera" ]; then
-    echo "Fetching Skaera, Henday's UI toolkit, into $skaera"
-    git clone --depth 1 https://github.com/Mars7x/skaera "$skaera"
-fi
 
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 if ! flatpak info org.flatpak.Builder >/dev/null 2>&1; then

@@ -20,8 +20,6 @@ finish-args:
 modules:
   - name: henday
     buildsystem: simple
-    # Skaera sits beside it, where Cargo.toml's path dependency
-    # (../skaera/crates/skaera) expects it.
     subdir: henday
     build-options:
       append-path: /usr/lib/sdk/rust-stable/bin
@@ -39,18 +37,13 @@ modules:
           install -Dm644 -t /app/share/icons/hicolor/$size/apps data/icons/hicolor/$size/apps/io.github.Mars7x.Henday.svg
         done
     sources:
-      # The working trees: it isn't published on Flathub, so it's always
-      # built from them.
+      # The working tree: it isn't published on Flathub, so it's always
+      # built from it.
       - type: dir
         path: ../..
         dest: henday
         skip:
           - target
           - .git
-      - type: dir
-        path: ../../../skaera
-        dest: skaera
-        skip:
-          - target
-          - .git
+      # Skaera and every crate, at what Cargo.lock says.
       - cargo-sources.json
