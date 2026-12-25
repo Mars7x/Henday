@@ -6,6 +6,9 @@ What changed in Henday, newest first.
 
 ### The window
 
+- Pages scroll more smoothly, and what's under the pointer lights up once they stop.
+- The keyboard's focus ring hides after three seconds with no key pressed. The next key
+  shows it again.
 - The scroll bar is thinner and lighter, and squashes against its end as a page
   bounces.
 - A menu too tall for the screen scrolls right to its edges, with the scroll bar

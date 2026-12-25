@@ -14,7 +14,7 @@ henday-core = { path = "../henday-core" }
 jiff.workspace = true
 base64 = "0.22"
 # Reads iCalendar.
-calcard = "0.3.14"
+calcard = { version = "0.3.14", default-features = false }
 http = "1"
 # Writes CalDAV requests and reads the answers; sending them is `ureq`'s.
 libdav = "0.12"
