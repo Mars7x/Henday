@@ -232,7 +232,7 @@ impl Diary {
             let entry = self.entry(*id)?;
             let date = entry.days().0;
             let clock = self.settings.clock();
-            let mut when = date.strftime("%A %-d %B").to_string();
+            let mut when = date.strftime("%A, %B %-d").to_string();
             if let EventTime::Timed { start, .. } = entry.time {
                 when += &format!(", {}", clock.words(start.time()));
             }

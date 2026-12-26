@@ -46,9 +46,9 @@ pub(super) fn bar(colour: CalendarColour, style: &Style) -> Div {
         .bg(colour.colour(style))
 }
 
-/// "Monday 21 December", with "Today" or "Tomorrow" where it is.
+/// "Monday, December 21", with "Today" or "Tomorrow" where it is.
 fn day_title(date: Date, today: Date) -> String {
-    let day = date.strftime("%A %-d %B");
+    let day = date.strftime("%A, %B %-d");
     match date {
         _ if date == today => format!("Today, {day}"),
         _ if date == plus(today, 1) => format!("Tomorrow, {day}"),
@@ -126,19 +126,22 @@ impl Diary {
         }
     }
 
-    /// What's shown: "December 2026", "21 to 27 December 2026".
+    /// What's shown: "December 2026", "December 21 to 27, 2026".
     fn title(&self, room: Room) -> String {
         if self.view != View::Week || room == Room::Phone {
             return self.month_shown().strftime("%B %Y").to_string();
         }
         let (first, days) = self.week(room);
         let last = plus(first, days as i32 - 1);
-        let from = match (first.year() == last.year(), first.month() == last.month()) {
-            (true, true) => "%-d",
-            (true, false) => "%-d %B",
-            (false, _) => "%-d %B %Y",
+        let from = match first.year() == last.year() {
+            true => "%B %-d",
+            false => "%B %-d, %Y",
         };
-        format!("{} to {}", first.strftime(from), last.strftime("%-d %B %Y"))
+        let to = match first.month() == last.month() {
+            true => "%-d, %Y",
+            false => "%B %-d, %Y",
+        };
+        format!("{} to {}", first.strftime(from), last.strftime(to))
     }
 
     fn header(
@@ -873,7 +876,7 @@ impl Diary {
         }
         let last = entry.days().1;
         if last > day {
-            under.push_str(&format!(", until {}", last.strftime("%a %-d %b")));
+            under.push_str(&format!(", until {}", last.strftime("%a, %b %-d")));
         }
         let from = Rc::new(Cell::new(Bounds::default()));
         let (id, bounds) = (entry.id, from.clone());
