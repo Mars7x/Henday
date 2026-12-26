@@ -27,7 +27,7 @@ pub fn due<'a>(
             // Whole days count from the morning, not from midnight.
             EventTime::AllDay { first, .. } => (
                 first.at(9, 0, 0, 0),
-                first.strftime("All day %A %-d %B").to_string(),
+                first.strftime("All day %A, %B %-d").to_string(),
             ),
         };
         let at = starts.saturating_sub(before);
@@ -93,6 +93,6 @@ mod tests {
         };
         assert_eq!(said(at(9, 49), at(9, 50)), ["At 10:00, High Street"]);
         assert!(said(at(9, 50), at(9, 51)).is_empty());
-        assert_eq!(said(at(8, 59), at(9, 0)), ["All day Monday 21 December"]);
+        assert_eq!(said(at(8, 59), at(9, 0)), ["All day Monday, December 21"]);
     }
 }

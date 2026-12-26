@@ -31,14 +31,14 @@ const LINE: f32 = 34.;
 /// Room round what scrolls for the keyboard's ring.
 const RING: f32 = 4.;
 
-/// "Tuesday 22 December".
+/// "Tuesday, December 22".
 pub(super) fn day(date: Date) -> String {
-    date.strftime("%A %-d %B").to_string()
+    date.strftime("%A, %B %-d").to_string()
 }
 
-/// "Tue 22 Dec".
+/// "Tue, Dec 22".
 fn short_day(date: Date) -> String {
-    date.strftime("%a %-d %b").to_string()
+    date.strftime("%a, %b %-d").to_string()
 }
 
 /// What a line's button opens.
@@ -323,7 +323,7 @@ impl Diary {
             let says = format!("Last day it repeats: {}", day(until));
             let month = Opens::Month(Picking::Until, until);
             // Often in another year.
-            let words = until.strftime("%-d %b %Y").to_string();
+            let words = until.strftime("%b %-d, %Y").to_string();
             let until = self.value("set-until", words, says, false, month, style, cx);
             let on = Button::new("no-end")
                 .flat()

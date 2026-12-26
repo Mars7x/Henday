@@ -6,6 +6,7 @@ What changed in Henday, newest first.
 
 ### The window
 
+- Dates put the month first: "Tuesday, December 22".
 - Pages scroll more smoothly, and what's under the pointer lights up once they stop.
 - The keyboard's focus ring hides after three seconds with no key pressed. The next key
   shows it again.

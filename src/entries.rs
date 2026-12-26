@@ -261,17 +261,17 @@ pub fn parse_time(text: &str) -> Option<Time> {
     Time::new(hour, number(minute)?, 0, 0).ok()
 }
 
-/// "1 March 2027".
+/// "March 1, 2027".
 pub fn long_date(date: Date) -> String {
-    date.strftime("%-d %B %Y").to_string()
+    date.strftime("%B %-d, %Y").to_string()
 }
 
-/// "Mon 11 January", and the year unless it's `this` one.
+/// "Mon, January 11", and the year unless it's `this` one.
 pub fn day_and_year(date: Date, this: i16) -> String {
     let words = if date.year() == this {
-        "%a %-d %B"
+        "%a, %B %-d"
     } else {
-        "%a %-d %B %Y"
+        "%a, %B %-d, %Y"
     };
     date.strftime(words).to_string()
 }
@@ -634,7 +634,7 @@ pub mod tests {
         assert_eq!(words("FREQ=WEEKLY"), "Every week");
         assert_eq!(
             words("FREQ=DAILY;UNTIL=20270301"),
-            "Every day until 1 March 2027"
+            "Every day until March 1, 2027"
         );
         assert_eq!(
             words("FREQ=WEEKLY;BYDAY=MO,WE,FR"),
@@ -647,7 +647,7 @@ pub mod tests {
         );
         assert_eq!(
             words("FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR;UNTIL=20270301"),
-            "Every 2 weeks on Monday and Friday until 1 March 2027"
+            "Every 2 weeks on Monday and Friday until March 1, 2027"
         );
         assert_eq!(
             words("FREQ=YEARLY;BYDAY=2SU;BYMONTH=3"),

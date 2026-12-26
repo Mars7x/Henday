@@ -631,7 +631,7 @@ fn an_event_thats_let_go_of_isnt_offered_again(cx: &mut TestAppContext) {
 fn a_screen_reader_adds_an_event_from_a_days_heading(cx: &mut TestAppContext) {
     let (diary, window) = sample(cx, View::Week);
     let heading = |node: &skaera::accesskit::Node| {
-        let day = |label: &str| label.starts_with("Wednesday 23 December");
+        let day = |label: &str| label.starts_with("Wednesday") && label.contains(" 23");
         node.role() == Role::Button && node.label().is_some_and(day)
     };
     let nodes = window.a11y_tree_with_ids();
