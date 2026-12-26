@@ -74,6 +74,8 @@ What changed in Henday, newest first.
 
 - Quitting with an event unfinished no longer loses it. Henday offers to go on
   with it when you open it again.
+- Henday opened again right after it closes waits for the last changes to be saved. It
+  could open without them on a slow disk.
 - Ctrl+Z goes back to an event you closed without saving.
 - Pressing + opens the editor without putting an unnamed event in the week.
 
