@@ -2,11 +2,14 @@
 
 What changed in Henday, newest first.
 
-## Unreleased
+## 2026.12.26
 
 ### The window
 
 - Dates put the month first: "Tuesday, December 22".
+- The sidebar slides away as the window narrows, and back as it widens.
+- The narrow window's page fades in over the wide one's, and back.
+- Resizing the window no longer makes what's in it shake.
 - Pages scroll more smoothly, and what's under the pointer lights up once they stop.
 - The keyboard's focus ring hides after three seconds with no key pressed. The next key
   shows it again.

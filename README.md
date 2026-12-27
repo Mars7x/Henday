@@ -33,10 +33,20 @@ You need:
 
 - a Wayland desktop
 - a graphics card with a Vulkan driver
-- `git` and `flatpak`
+- `flatpak`
 - a keyring, such as GNOME Keyring or KWallet, to remember your iCloud sign-in
 
-Then run:
+Then download the file for your computer from the
+[latest release](https://github.com/Mars7x/Henday/releases/latest) and open it:
+
+- `henday-x86_64.flatpak` for most PCs (Intel and AMD)
+- `henday-aarch64.flatpak` for 64-bit ARM computers
+
+To update, do the same with the new release.
+
+### Build it yourself
+
+You also need `git`. Run:
 
 ```sh
 git clone https://github.com/Mars7x/Henday
@@ -66,7 +76,7 @@ flatpak uninstall io.github.Mars7x.Henday
   [Using Henday](docs/usage.md#connect-icloud) shows how to make one.
 - Alerts come only while Henday is open.
 - Everything is kept in `~/.var/app/io.github.Mars7x.Henday/`.
-- Henday isn't on Flathub, and there's no ready-made download yet.
+- Henday isn't on Flathub yet.
 
 ## Documentation
 

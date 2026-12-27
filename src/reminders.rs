@@ -45,17 +45,10 @@ pub fn due<'a>(
 
 /// Shows them. A desktop that can't is no reason to stop.
 pub async fn show(reminders: Vec<Reminder>) {
-    use ashpd::desktop::notification::{Notification, NotificationProxy};
-    let shown = async {
-        let portal = NotificationProxy::new().await?;
-        for reminder in &reminders {
-            let words = Notification::new(&reminder.title).body(reminder.words.as_str());
-            portal.add_notification(&reminder.id, words).await?;
+    for Reminder { id, title, words } in &reminders {
+        if let Err(error) = skaera::portal::notify(id, title, words).await {
+            log::warn!("Couldn’t show a reminder: {error}");
         }
-        ashpd::Result::Ok(())
-    };
-    if let Err(error) = shown.await {
-        log::warn!("Couldn’t show a reminder: {error}");
     }
 }
 

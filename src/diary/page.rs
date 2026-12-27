@@ -1029,6 +1029,8 @@ impl Diary {
             .children(steps)
             .children(days)
             .child(div().flex_1().min_h_0().child(page));
+        // A phone's page is laid out another way: it fades in over the other.
+        let content = motion::crossfade("room-comes", phone, style.main, content);
         NavigationPage::new("events", self.title(room))
             .header(
                 div()
@@ -1057,7 +1059,10 @@ impl Render for Diary {
         if !phone && self.open == Some(Open::Calendars) {
             self.close_dialog();
         }
-        let side = (!phone).then(|| self.side(&style, window, cx));
+        // Narrowed to a phone's width too, for it to slide away. There, the
+        // calendars are a sheet.
+        let sheet = self.open == Some(Open::Calendars);
+        let side = (!sheet).then(|| self.side(&style, window, cx));
         let events = self.events_page(room, &style, window, cx);
         let split = OverlaySplitView::new("split")
             .when_some(side, OverlaySplitView::sidebar)
