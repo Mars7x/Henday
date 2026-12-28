@@ -465,6 +465,7 @@ impl Diary {
             .on_click(Self::opening(opens, from.clone(), cx))
             .build(style)
             .px(px(space::M))
+            .debug_selector(move || id.into())
             .aria_label(says);
         let button = self.ring.control(button, id.into(), radius::BUTTON, cx);
         noted(button, &from)

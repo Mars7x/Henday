@@ -432,6 +432,20 @@ fn calendars_with_one_name_can_each_be_chosen(cx: &mut TestAppContext) {
     assert_eq!(focused(window), "Calendar: Home");
 }
 
+/// A calendar can be called anything: its name stays in the sheet.
+#[skaera::test]
+fn a_long_calendar_name_fits_a_phone(cx: &mut TestAppContext) {
+    let mut book = Book::default();
+    let name = "Everything the whole family is doing over the holidays and after";
+    book.add_calendar(name, henday_core::Colour::Accent(0));
+    let (_, _tell, _say, window) = kept(cx, book, Settings::default());
+    window.simulate_resize(size(px(360.), px(800.)));
+    window.run_until_parked();
+    press(window, "ctrl-n");
+    let button = window.debug_bounds("set-calendar").expect("its calendar");
+    assert!(button.right() <= px(344.) && button.size.width > px(150.), "{button:?}");
+}
+
 #[skaera::test]
 fn the_date_picker_has_the_keyboard_to_itself(cx: &mut TestAppContext) {
     let (diary, window) = sample(cx, View::Week);

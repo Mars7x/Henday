@@ -274,24 +274,23 @@ impl Diary {
                             .map(|when| div().text_color(style.muted).child(when)),
                     ),
             );
-        let said = |words: SharedString| div().text_color(style.muted).child(words);
         let options = PreferencesGroup::new()
             .row(
                 ActionRow::new("Calendar")
-                    .suffix(said(source.name.clone()))
+                    .value(source.name.clone())
                     .build(style),
             )
             .when_some(entry.repeat.as_ref(), |options, repeat| {
                 let words = repeat_words(repeat, entry.one.at.date());
                 options.row(
                     ActionRow::new("Repeat")
-                        .suffix(said(words.into()))
+                        .value(words)
                         .build(style),
                 )
             })
             .row(
                 ActionRow::new("Alert")
-                    .suffix(said(alert_words(entry.alert)))
+                    .value(alert_words(entry.alert))
                     .build(style),
             );
         let words = |heading: &'static str, words: SharedString| {
