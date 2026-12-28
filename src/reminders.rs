@@ -1,7 +1,9 @@
-//! Saying that an event is coming, as a notification from the desktop: only
-//! while the app is open.
+//! Saying that an event is coming, as a notification: from the desktop only while the app
+//! is open. iOS is given the next ones ahead, and shows them with the app closed too.
 
 use crate::entries::Entry;
+#[cfg(target_os = "ios")]
+use jiff::tz::TimeZone;
 use skaera::widgets::calendar::DateTime;
 use skaera::widgets::{CalendarClock, EventTime};
 
@@ -11,6 +13,9 @@ pub struct Reminder {
     pub id: String,
     pub title: String,
     pub words: String,
+    /// When it's to be said. Only iOS is told ahead.
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
+    pub at: DateTime,
 }
 
 /// Those that fall after `since`, up to `now`.
@@ -33,6 +38,7 @@ pub fn due<'a>(
         let at = starts.saturating_sub(before);
         (at > since && at <= now).then(|| Reminder {
             id: format!("event-{}", entry.id),
+            at,
             title: entry.title.to_string(),
             words: match entry.place.is_empty() {
                 true => when,
@@ -44,12 +50,57 @@ pub fn due<'a>(
 }
 
 /// Shows them. A desktop that can't is no reason to stop.
+#[cfg(target_os = "linux")]
 pub async fn show(reminders: Vec<Reminder>) {
-    for Reminder { id, title, words } in &reminders {
+    for Reminder { id, title, words, .. } in &reminders {
         if let Err(error) = skaera::portal::notify(id, title, words).await {
             log::warn!("Couldn’t show a reminder: {error}");
         }
     }
+}
+
+/// Has iOS show them as they come, in place of all it was given before.
+#[cfg(target_os = "ios")]
+pub fn set_ahead(mut reminders: Vec<Reminder>, zone: &TimeZone) {
+    use jiff::Timestamp;
+    use skaera::ios::notices::{self, Notice};
+    use std::cell::RefCell;
+    use std::time::Duration;
+
+    /// As many as iOS keeps.
+    const MOST: usize = 64;
+    thread_local! {
+        /// What it has, and by the clocks of where. Not known as the app opens: it may
+        /// still have some from the last time.
+        static SET: RefCell<Option<(TimeZone, Vec<Reminder>)>> = const { RefCell::new(None) };
+    }
+    reminders.sort_by(|a, b| a.at.cmp(&b.at));
+    reminders.truncate(MOST);
+    let set = Some((zone.clone(), reminders));
+    if SET.with_borrow(|before| *before == set) {
+        return;
+    }
+    let reminders = set.iter().flat_map(|(_, reminders)| reminders);
+    // Asked the first time there's one to show, and not as the app is first opened.
+    if reminders.clone().next().is_some() {
+        notices::ask();
+    }
+    notices::take_back_all();
+    let now = Timestamp::now();
+    for Reminder { id, title, words, at } in reminders {
+        // As time passes, and not by the clock, which may be put forward before then.
+        let Ok(at) = zone.to_timestamp(*at) else {
+            continue;
+        };
+        let after = Duration::try_from(at.duration_since(now)).unwrap_or(Duration::ZERO);
+        notices::show(&Notice {
+            id: id.clone(),
+            title: title.clone(),
+            body: words.clone(),
+            after,
+        });
+    }
+    SET.set(set);
 }
 
 #[cfg(test)]

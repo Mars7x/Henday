@@ -260,7 +260,7 @@ impl Diary {
                     None => ("Offline, iCloud is from last time".into(), false),
                 },
                 Problem::ICloud(_) => ("Couldn’t sync, trying again".into(), true),
-                _ => ("Couldn’t open the keyring".into(), true),
+                _ => (format!("Couldn’t open the {}", crate::secrets::NAME), true),
             },
         })
     }
@@ -636,7 +636,7 @@ impl Diary {
             return div().into_any_element();
         };
         let again = form.account.is_some();
-        let small = |words: &'static str| -> Div {
+        let small = |words: SharedString| -> Div {
             div()
                 .text_size(text::SECONDARY.px())
                 .line_height(text::SECONDARY.line_px())
@@ -651,7 +651,8 @@ impl Diary {
             .gap(px(space::S))
             .child(small(
                 "Apple gives other apps a password of their own, not the one you sign in with. \
-                 Make one under Sign-In and Security, App-Specific Passwords.",
+                 Make one under Sign-In and Security, App-Specific Passwords."
+                    .into(),
             ))
             .child(
                 LinkButton::new("apple-account", APPLE_ACCOUNT, "Open account.apple.com")
@@ -682,8 +683,12 @@ impl Diary {
             .child(how)
             .child(fields)
             .child(small(
-                "The password is kept in your keyring. What you add, change \
-                 or delete in these calendars is changed in iCloud too.",
+                format!(
+                    "The password is kept in your {}. What you add, change \
+                     or delete in these calendars is changed in iCloud too.",
+                    crate::secrets::NAME,
+                )
+                .into(),
             ));
         let turn = Self::act(cx, Self::show_sources);
         let back = back_button(

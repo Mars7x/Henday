@@ -32,10 +32,13 @@ use crate::entries::{Entry, Group, Source};
 use crate::keep::{News, Task};
 use crate::online::{Ask, Heard};
 use crate::settings::Settings;
-use crate::{reminders, sample};
+use crate::reminders::{self, Reminder};
+use crate::sample;
 use draft::Draft;
 pub use draft::Unfinished;
-use henday_core::{Book, CalendarId, Change, Details, Event, EventId, Scope, StoreError};
+use henday_core::{
+    Book, CalendarId, Change, Details, Event, EventId, Occurrence, Scope, StoreError,
+};
 use jiff::tz::TimeZone;
 use serde::{Deserialize, Serialize};
 use skaera::widgets::calendar::{Date, DateTime, Time, Weekday};
@@ -64,6 +67,9 @@ const TICK: Duration = Duration::from_secs(10);
 /// how near the end of that they're worked out further.
 const REACH: i32 = 400;
 const NEAR: i32 = 100;
+/// How many days ahead iOS is given reminders for: more than it has room for, mostly.
+#[cfg(target_os = "ios")]
+const REMINDED: i32 = 60;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum View {
@@ -348,6 +354,16 @@ pub struct Diary {
     ring: Ring,
 }
 
+/// Where the device is.
+fn time_zone() -> TimeZone {
+    // An app on iOS can't be sure of reading the file that says so elsewhere.
+    #[cfg(target_os = "ios")]
+    if let Ok(zone) = TimeZone::get(&skaera::ios::time_zone()) {
+        return zone;
+    }
+    TimeZone::system()
+}
+
 /// The time by a clock in `zone`.
 fn time_in(zone: &TimeZone) -> DateTime {
     jiff::Timestamp::now()
@@ -402,7 +418,7 @@ impl Diary {
         WeekView::scroll_to(&scroll, Time::constant(7, 0, 0, 0));
         let ring = Ring::default();
         ring.follow_focus(true);
-        let here = TimeZone::system();
+        let here = time_zone();
         let naming = Self::naming_field(window, cx);
         let (kept, tasks, asks, now) = match from {
             From::Sample => (Kept::Sample, None, None, sample::NOW),
@@ -563,7 +579,7 @@ impl Diary {
                 cx.background_executor().timer(TICK).await;
                 let ticked = diary.update(cx, |diary, cx| {
                     // Taken somewhere else, or the clocks changed.
-                    let here = TimeZone::system();
+                    let here = time_zone();
                     let moved = here != diary.here;
                     if moved {
                         diary.here = here;
@@ -575,17 +591,19 @@ impl Diary {
                         return;
                     }
                     diary.now = now;
-                    // Ticked or not, but nothing of a source that's hidden.
-                    let entries = diary.entries.iter();
-                    let entries = entries
-                        .filter(|one| !diary.sources[one.calendar].hidden && !one.declined());
-                    let due = reminders::due(entries, diary.settings.clock(), since, now);
                     diary.waiting = diary.waiting_now();
-                    if !due.is_empty() && !moved {
-                        cx.background_executor()
-                            .spawn(reminders::show(due))
-                            .detach();
+                    #[cfg(target_os = "linux")]
+                    {
+                        let due = diary.due(&diary.entries, since, now);
+                        if !due.is_empty() && !moved {
+                            cx.background_executor()
+                                .spawn(reminders::show(due))
+                                .detach();
+                        }
                     }
+                    // As some have been shown, there's room for others.
+                    #[cfg(target_os = "ios")]
+                    diary.set_reminders();
                     cx.notify();
                 });
                 if ticked.is_err() {
@@ -612,6 +630,39 @@ impl Diary {
             .book
             .between(from, to, &self.here, |event| event.repeat.is_some());
         all.extend(series);
+        self.entries = Rc::new(self.entries_of(all));
+        self.waiting = self.waiting_now();
+        #[cfg(target_os = "ios")]
+        self.set_reminders();
+    }
+
+    /// What's to be said of `entries` after `since`, up to `now`. Ticked or not, but
+    /// nothing of a source that's hidden.
+    fn due(&self, entries: &[Entry], since: DateTime, now: DateTime) -> Vec<Reminder> {
+        let entries = entries.iter();
+        let entries = entries.filter(|one| !self.sources[one.calendar].hidden && !one.declined());
+        reminders::due(entries, self.settings.clock(), since, now)
+    }
+
+    /// Gives iOS the reminders of the weeks to come, wherever the page is.
+    #[cfg(target_os = "ios")]
+    fn set_reminders(&mut self) {
+        // Neither those of a made-up December, nor none before the book is read.
+        if matches!(self.kept, Kept::Sample | Kept::Opening) {
+            return;
+        }
+        let (now, today) = (self.now, self.now.date());
+        // An alert may be weeks before its event.
+        let coming = self
+            .book
+            .between(today, plus(today, REMINDED), &self.here, |_| true);
+        let coming = self.entries_of(coming);
+        let until = plus(today, REMINDED).at(0, 0, 0, 0);
+        reminders::set_ahead(self.due(&coming, now, until), &self.here);
+    }
+
+    /// Each time something happens, as it's drawn.
+    fn entries_of(&mut self, all: Vec<Occurrence>) -> Vec<Entry> {
         let places: HashMap<_, _> = self
             .sources
             .iter()
@@ -632,8 +683,7 @@ impl Diary {
                 .or_insert(next);
             Some(Entry::of(id, one, event, calendar))
         });
-        self.entries = Rc::new(entries.collect());
-        self.waiting = self.waiting_now();
+        entries.collect()
     }
 
     fn sources_now(&self) -> Vec<Source> {

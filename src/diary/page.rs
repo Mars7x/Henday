@@ -10,11 +10,13 @@ use skaera::widgets::dialog::content_palette;
 use skaera::widgets::icons::icon;
 use skaera::widgets::menu::Align;
 use skaera::widgets::motion::{self, reveal_still};
-use skaera::widgets::navigation::{breakpoints, page_title};
+use skaera::widgets::navigation::{
+    breakpoints, floating_palette, floating_room, page_title,
+};
 use skaera::widgets::style::{radius, space, text};
 use skaera::widgets::toast::ToastAction;
 use skaera::widgets::{
-    ActionRow, Banner, BannerKind, Button, ButtonSize, Calendar, CalendarColour, CalendarCursor,
+    ActionBar, ActionRow, Banner, BannerKind, Button, ButtonSize, Calendar, CalendarColour, CalendarCursor,
     CalendarEvent, CalendarSlot, CheckButton, EventTime, HeaderBar, Menu, MenuButton, MenuItem,
     MonthView, NavigationPage, OverlaySplitView, Pager, Popover, PreferencesGroup, ScrolledWindow,
     SearchBar, SearchEntry, StatusIndicator, StatusPage, Style, ToastOverlay, ViewSwitcher,
@@ -247,15 +249,20 @@ impl Diary {
     /// views. A phone's arrows are over its days.
     fn view_bar(&self, room: Room, style: &Style, cx: &Context<Self>) -> Stateful<Div> {
         let phone = room == Room::Phone;
+        // A phone's floats over the page, as a pill.
+        let floating = floating_palette(style);
+        let style = if phone { &floating } else { style };
+        let corners = if phone { radius::PILL } else { radius::BUTTON };
         let today = Button::new("today")
             .flat()
+            .corners(corners)
             .label("Today")
             .on_click(Self::on(cx, |diary, _| diary.go_to(diary.today())))
             .build(style);
-        let today = self.ring.control(today, "today".into(), radius::BUTTON, cx);
+        let today = self.ring.control(today, "today".into(), corners, cx);
         let shown = self.view;
         let views = VIEWS.iter().fold(
-            ViewSwitcher::new("views").label("View"),
+            ViewSwitcher::new("views").label("View").pill(phone),
             |views, &(view, name, icon)| {
                 // Two days of a week, on a phone.
                 let name = if phone && view == View::Week {
@@ -273,9 +280,17 @@ impl Diary {
                 diary.show_view(VIEWS[at].0)
             }))
             .build_with(style, |at, tab| {
-                self.ring
-                    .control(tab, ("view", at).into(), radius::BUTTON, cx)
+                self.ring.control(tab, ("view", at).into(), corners, cx)
             });
+        if phone {
+            return ActionBar::new("foot-section")
+                .label("Views")
+                .pill(true)
+                .child(today)
+                .child(div().flex_1())
+                .child(views)
+                .build(style);
+        }
         div()
             .id("foot-section")
             .flex_none()
@@ -287,9 +302,9 @@ impl Diary {
             .flex()
             .items_center()
             .gap(px(space::XS))
-            .when(!phone, |foot| foot.child(self.step_button(-1, style, cx)))
+            .child(self.step_button(-1, style, cx))
             .child(today)
-            .when(!phone, |foot| foot.child(self.step_button(1, style, cx)))
+            .child(self.step_button(1, style, cx))
             .child(div().flex_1())
             .child(views)
             .focus_section()
@@ -625,6 +640,7 @@ impl Diary {
             .clock(self.settings.clock())
             .today(self.today())
             .open_days(phone)
+            .when(phone, |month| month.room_below(floating_room(window)))
             .focus(&self.page)
             .focus_ring(&self.ring)
             .on_cursor(Self::on(cx, |diary, at: &CalendarCursor| diary.move_to(at)))
@@ -712,6 +728,9 @@ impl Diary {
             )
             .now(self.now)
             .clock(self.settings.clock())
+            .when(room == Room::Phone, |week| {
+                week.room_below(floating_room(window))
+            })
             .when_some(adding, WeekView::adding)
             .focus(&self.page)
             .focus_ring(&self.ring)
@@ -727,7 +746,14 @@ impl Diary {
     }
 
     /// The events a day from the cursor's on, or those a search found.
-    fn agenda(&self, words: &str, phone: bool, style: &Style, cx: &Context<Self>) -> AnyElement {
+    fn agenda(
+        &self,
+        words: &str,
+        phone: bool,
+        style: &Style,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> AnyElement {
         let days = self.agenda_days(words);
         if days.is_empty() {
             let (title, line) = match words.is_empty() {
@@ -769,7 +795,12 @@ impl Diary {
                     .into_any_element()
             },
         );
-        self.listed(groups.fits().w_full(), style)
+        let below = if phone {
+            floating_room(window)
+        } else {
+            space::XL
+        };
+        self.listed(groups.fits().w_full(), below, style)
             .into_any_element()
     }
 
@@ -804,14 +835,14 @@ impl Diary {
     }
 
     /// Rows down the middle of the page, scrolled.
-    fn listed(&self, rows: impl IntoElement, style: &Style) -> Stateful<Div> {
+    fn listed(&self, rows: impl IntoElement, below: f32, style: &Style) -> Stateful<Div> {
         let column = div()
             .w_full()
             .max_w(px(632.))
             .mx_auto()
             .px(px(space::L))
             .pt(px(space::S))
-            .pb(px(space::XL))
+            .pb(px(below))
             .child(rows);
         div()
             .id("list-section")
@@ -956,8 +987,8 @@ impl Diary {
                     .build(style)
                     .into_any_element()
             }
-            _ if found => self.agenda(&words, phone, style, cx),
-            View::Agenda => self.agenda("", phone, style, cx),
+            _ if found => self.agenda(&words, phone, style, window, cx),
+            View::Agenda => self.agenda("", phone, style, window, cx),
             View::Week => section(self.hours(room, self.events(), style, window, cx)),
             View::Month => section(self.month(self.events(), phone, style, window, cx)),
         };
@@ -1031,15 +1062,19 @@ impl Diary {
             .child(div().flex_1().min_h_0().child(page));
         // A phone's page is laid out another way: it fades in over the other.
         let content = motion::crossfade("room-comes", phone, style.main, content);
-        NavigationPage::new("events", self.title(room))
+        let events = NavigationPage::new("events", self.title(room))
             .header(
                 div()
                     .id("header-section")
                     .child(header.fits().live_under_pointer().w_full())
                     .focus_section(),
             )
-            .content(content)
-            .bottom_bar(foot.fits().live_under_pointer().flex_none().w_full())
+            .content(content);
+        let foot = foot.fits().live_under_pointer().flex_none().w_full();
+        match phone {
+            true => events.floating_bar(foot),
+            false => events.bottom_bar(foot),
+        }
     }
 }
 
