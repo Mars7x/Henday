@@ -78,6 +78,9 @@ pub enum View {
     Agenda,
 }
 
+/// The highest a window is that has little room for more than its page.
+const LOW: f32 = 480.;
+
 const VIEWS: [(View, &str, &str); 3] = [
     (View::Month, "Month", "view-month"),
     (View::Week, "Week", "view-week"),
@@ -278,6 +281,8 @@ pub struct Diary {
     flap: Option<bool>,
     /// Whether the window is a phone's width, as last drawn.
     phone: bool,
+    /// Whether it's no higher than a phone lying on its side.
+    low: bool,
     /// The first of the two days a phone shows, and the first row of the
     /// months'.
     from: Date,
@@ -407,6 +412,15 @@ impl Diary {
         })
         .detach();
         cx.observe(&search, |_, _, cx| cx.notify()).detach();
+        // Its keyboard put away with nothing to find, on a phone.
+        cx.on_blur(&search.focus_handle(cx), window, |diary, window, cx| {
+            let empty = diary.search.read(cx).text().is_empty();
+            if window.types_on_screen() && empty && diary.open.is_none() {
+                diary.leave_search(window, cx);
+                cx.notify();
+            }
+        })
+        .detach();
         // However it's closed: by its keys, or with its window.
         cx.on_release(|diary, cx| diary.keep_draft(cx)).detach();
         cx.on_app_quit(|diary, cx| {
@@ -468,6 +482,7 @@ impl Diary {
             view: view.unwrap_or(Settings::default().opens_on),
             flap: None,
             phone: false,
+            low: false,
             from: today,
             top: today.first_of_month(),
             hours: PagerState::default(),
@@ -866,7 +881,7 @@ impl Diary {
     /// The first row a month shows with `date` in sight: the one it does
     /// already, or its month's.
     fn top_for(&self, date: Date) -> Date {
-        match MonthView::shows(self.top, date, self.starts()) {
+        match MonthView::in_sight(self.top, &self.rows, date, self.starts()) {
             true => self.top,
             false => date.first_of_month(),
         }
@@ -875,7 +890,12 @@ impl Diary {
     /// To a day, and its month: chosen from outside what's shown.
     fn go_to(&mut self, date: Date) {
         let top = date.first_of_month();
+        let there = self.top == top;
         self.place(&CalendarCursor::day(date), date, top, None);
+        if there {
+            // It may have been left part way through a week.
+            self.rows.slide(0);
+        }
         self.list_scroll.set_offset(skaera::point(px(0.), px(0.)));
     }
 
@@ -929,7 +949,9 @@ impl Diary {
         self.opened = None;
         // From a month looked through without choosing a day, that month.
         let date = match self.view {
-            View::Month if !MonthView::shows(self.top, self.cursor.date, self.starts()) => {
+            View::Month
+                if !MonthView::in_sight(self.top, &self.rows, self.cursor.date, self.starts()) =>
+            {
                 MonthView::month_from(self.top, self.starts()).first_of_month()
             }
             _ => self.cursor.date,
@@ -937,7 +959,20 @@ impl Diary {
         self.open_view(view, date);
     }
 
-    /// Another view, there at once: there's nothing to slide from.
+    /// Another view, chosen from the bar or by its key: what was found makes way for it.
+    fn choose_view(&mut self, view: View, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_search(window, cx);
+        self.show_view(view);
+    }
+
+    /// Closes the search, if it's open.
+    fn leave_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.searching {
+            self.set_searching(false, window, cx);
+        }
+    }
+
+    /// Another view, in its place at once: it fades in, so there's nothing to slide from.
     fn open_view(&mut self, view: View, date: Date) {
         self.view = view;
         self.go_to(date);
@@ -1577,11 +1612,12 @@ impl Diary {
             "z" if !modifiers.shift && self.done.is_some() => self.undo(cx),
             "z" if !modifiers.shift && self.left.is_some() => self.go_on(cx),
             key @ ("1" | "2" | "3") => {
-                self.show_view(match key {
+                let view = match key {
                     "1" => View::Month,
                     "2" => View::Week,
                     _ => View::Agenda,
-                });
+                };
+                self.choose_view(view, window, cx);
                 self.focus_view(window, cx);
             }
             "," if self.can_set() => self.show_settings(Page::General),
