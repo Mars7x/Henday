@@ -68,6 +68,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+      - name: Say what's new, from the changelog
+        run: python3 scripts/release-notes.py "$GITHUB_REF_NAME" > notes.md
       - uses: actions/download-artifact@v4
         with:
           pattern: henday-*
@@ -79,16 +82,4 @@ jobs:
             henday-x86_64.flatpak
             henday-aarch64.flatpak
           fail_on_unmatched_files: true
-          body: |
-            Henday as a Flatpak. Download the one for your computer and open it:
-
-            - `henday-x86_64.flatpak` for most PCs (Intel and AMD);
-            - `henday-aarch64.flatpak` for 64-bit ARM computers.
-
-            Or, from a terminal:
-
-            ```sh
-            flatpak install --user henday-$(uname -m).flatpak
-            ```
-
-            Its runtime comes from Flathub, which is added if it isn't there. What's new is in [CHANGELOG.md](https://github.com/Mars7x/Henday/blob/main/CHANGELOG.md).
+          body_path: notes.md

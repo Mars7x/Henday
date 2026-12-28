@@ -2,6 +2,11 @@
 
 What changed in Henday, newest first.
 
+## 2026.12.27
+
+- Dialogs, menus and switches settle with hardly any bounce. So does the highlight that
+  slides between tabs, and the icons it passes rock less.
+
 ## 2026.12.26
 
 ### The window
