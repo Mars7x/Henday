@@ -142,7 +142,9 @@ impl Diary {
             .action_enabled(draft.when(cx).is_ok())
             .on_action(Self::act(cx, Diary::save))
             .content_width(400.)
-            .initial_focus(&draft.title.focus_handle(cx))
+            .when(!self.types_on_screen, |sheet| {
+                sheet.initial_focus(&draft.title.focus_handle(cx))
+            })
             .focus_ring(&self.ring)
             .phase(phase)
             .on_close(Self::act(cx, |diary, _, cx| {
@@ -502,7 +504,7 @@ impl Diary {
         style: &Style,
         cx: &mut Context<Self>,
     ) -> Div {
-        if self.turns_times {
+        if self.types_on_screen {
             let (id, says, which) = match end {
                 false => ("set-from", "Starts at", Picking::From),
                 true => ("set-to", "Ends at", Picking::To),

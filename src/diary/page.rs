@@ -1195,10 +1195,17 @@ impl Render for Diary {
         let room = Room::of(breakpoints::available_width(window));
         let phone = room == Room::Phone;
         self.phone = phone;
-        self.turns_times = window.types_on_screen();
+        self.types_on_screen = window.types_on_screen();
         self.low = window.viewport_size().height < px(LOW);
         self.reach_on();
         self.check_cursor();
+        if self.view == View::Month && !std::mem::replace(&mut self.fitted, true) {
+            // Drawn once it has its height, for the week today's in to be in sight.
+            cx.on_next_frame(window, |diary, _, cx| {
+                diary.top = diary.top_with(diary.top, diary.cursor.date);
+                cx.notify();
+            });
+        }
         // Widened, the window has its sidebar for them.
         if !phone && self.open == Some(Open::Calendars) {
             self.close_dialog();

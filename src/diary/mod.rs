@@ -306,6 +306,8 @@ pub struct Diary {
     /// months'.
     from: Date,
     top: Date,
+    /// Whether the month has been drawn, and so where today is in it is known.
+    fitted: bool,
     /// Where the swipes have got to: through weeks, a phone's strip of
     /// days, and a month's rows.
     hours: PagerState,
@@ -379,8 +381,9 @@ pub struct Diary {
     far: CalendarWheels,
     /// Where a time's wheels have got to.
     wheels: TimeWheelState,
-    /// Whether typing is done on the screen, where a time's quicker turned to than typed.
-    turns_times: bool,
+    /// Whether the keyboard's on the screen. It comes up only when a field is tapped, and a
+    /// time is turned to rather than typed.
+    types_on_screen: bool,
     ring: Ring,
 }
 
@@ -512,6 +515,7 @@ impl Diary {
             low: false,
             from: today,
             top: today.first_of_month(),
+            fitted: false,
             hours: PagerState::default(),
             strip: PagerState::default(),
             rows: PagerState::rows(),
@@ -557,7 +561,7 @@ impl Diary {
             picker_days: cx.focus_handle(),
             far: CalendarWheels::default(),
             wheels: TimeWheelState::default(),
-            turns_times: false,
+            types_on_screen: false,
             ring,
         };
         if matches!(diary.kept, Kept::Sample) {
@@ -912,14 +916,19 @@ impl Diary {
     /// already, or its month's.
     fn top_for(&self, date: Date) -> Date {
         match MonthView::in_sight(self.top, &self.rows, date, self.starts()) {
-            true => self.top,
-            false => date.first_of_month(),
+            true => self.top_with(self.top, date),
+            false => self.top_with(date.first_of_month(), date),
         }
+    }
+
+    /// `top`, or as far on from it as has all of `date`'s week clear of the tabs.
+    fn top_with(&self, top: Date, date: Date) -> Date {
+        MonthView::first_with(top, &self.rows, date, self.starts())
     }
 
     /// To a day, and its month: chosen from outside what's shown.
     fn go_to(&mut self, date: Date) {
-        let top = date.first_of_month();
+        let top = self.top_with(date.first_of_month(), date);
         let there = self.top == top;
         self.place(&CalendarCursor::day(date), date, top, None);
         if there {

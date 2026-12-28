@@ -458,6 +458,42 @@ fn a_time_is_turned_to_on_a_phone(cx: &mut TestAppContext) {
     assert!(has(&diary, window, |diary| !diary.picking.open && diary.draft.is_some()));
 }
 
+/// The month's last week comes clear of a phone's tabs when it's gone to.
+#[skaera::test]
+fn a_months_last_week_is_gone_to_on_a_phone(cx: &mut TestAppContext) {
+    let (diary, window) = sample(cx, View::Month);
+    window.simulate_typing_on_screen();
+    window.simulate_resize(size(px(360.), px(730.)));
+    window.run_until_parked();
+    diary.update(window, |diary, cx| {
+        diary.go_to(super::Date::constant(2026, 12, 31));
+        diary.rows.rest();
+        cx.notify();
+    });
+    window.run_until_parked();
+    let week = window.debug_bounds("ground-2026-12-31").expect("its last week");
+    let page = window.debug_bounds("month").unwrap();
+    assert!(week.bottom() < page.bottom() - px(50.), "{week:?} in {page:?}");
+    let title = diary.read_with(window, |diary, _| diary.month_shown());
+    assert_eq!(title.month(), 12);
+}
+
+/// A new event's sheet leaves a phone's keyboard down until a field is tapped.
+#[skaera::test]
+fn a_new_event_leaves_the_keyboard_down_on_a_phone(cx: &mut TestAppContext) {
+    let (diary, window) = sample(cx, View::Agenda);
+    window.simulate_typing_on_screen();
+    window.simulate_resize(size(px(360.), px(800.)));
+    window.run_until_parked();
+    press(window, "ctrl-n");
+    window.executor().advance_clock(std::time::Duration::from_secs(1));
+    window.run_until_parked();
+    let title = diary.read_with(window, |diary, cx| {
+        skaera::Focusable::focus_handle(&diary.draft.as_ref().unwrap().title, cx)
+    });
+    assert!(!window.update(|window, _| title.is_focused(window)));
+}
+
 /// A birthday's year is turned to, and its day then picked from its own month.
 #[skaera::test]
 fn a_birthday_is_turned_to(cx: &mut TestAppContext) {
