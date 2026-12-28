@@ -16,8 +16,8 @@ use skaera::widgets::navigation::{
 use skaera::widgets::style::{radius, space, text};
 use skaera::widgets::toast::ToastAction;
 use skaera::widgets::{
-    ActionRow, Banner, BannerKind, Button, ButtonSize, Calendar, CalendarColour, CalendarCursor,
-    CalendarEvent, CalendarSlot, CheckButton, EventTime, HeaderBar, Menu, MenuButton, MenuItem,
+    ActionRow, Banner, BannerKind, Button, ButtonRole, ButtonSize, Calendar, CalendarColour,
+    CalendarCursor, CalendarEvent, CalendarSlot, CheckButton, EventTime, HeaderBar, Menu, MenuButton, MenuItem,
     MonthView, NavigationPage, OverlaySplitView, Pager, Popover, PreferencesGroup, ScrolledWindow,
     SearchBar, SearchEntry, StatusIndicator, StatusPage, Style, ToastOverlay, ViewSwitcher,
     ViewSwitcherBar, ViewSwitcherItem, WeekView, window,
@@ -47,6 +47,16 @@ pub(super) fn bar(colour: CalendarColour, style: &Style) -> Div {
         .w(px(4.))
         .rounded_full()
         .bg(colour.colour(style))
+}
+
+/// An icon button, a circle as the window's own buttons are. On a phone it's `filled`: there
+/// no pointer goes over it to show what's a button, and what floats at the foot has a shape
+/// too.
+fn round(button: Button, filled: bool) -> Button {
+    match filled {
+        true => button.pill(),
+        false => button.pill().flat(),
+    }
 }
 
 /// How many events are listed at first, and how many more as they've been scrolled through.
@@ -99,15 +109,14 @@ impl Diary {
         act: impl Fn(&mut Diary, &mut Window, &mut Context<Diary>) + 'static,
     ) -> Stateful<Div> {
         let act = Self::act(cx, act);
-        let button = Button::new(id)
-            .flat()
+        let button = round(Button::new(id), false)
             .size(ButtonSize::Icon)
             .icon(icon)
             .label(label)
             .when_some(keys, Button::shortcut)
             .on_click(move |_, window, cx| act(window, cx))
             .build(style);
-        self.ring.control(button, id.into(), radius::BUTTON, cx)
+        self.ring.control(button, id.into(), radius::PILL, cx)
     }
 
     /// Back or on by what's shown.
@@ -161,8 +170,8 @@ impl Diary {
     ) -> HeaderBar {
         // Lit while the search is open; another press closes it.
         let act = Self::act(cx, Self::toggle_search);
-        let search = Button::new("find")
-            .flat()
+        let phone = room == Room::Phone;
+        let search = round(Button::new("find"), phone)
             .size(ButtonSize::Icon)
             .icon("system-search")
             .label("Search")
@@ -171,12 +180,11 @@ impl Diary {
             .on_click(move |_, window, cx| act(window, cx))
             .build(style)
             .debug_selector(|| "find".into());
-        let search = self.ring.control(search, "find".into(), radius::BUTTON, cx);
+        let search = self.ring.control(search, "find".into(), radius::PILL, cx);
         // Where there's a calendar that could be added to.
         let add = self.can_set().then(|| {
             let act = Self::act(cx, Self::add_one);
-            let button = Button::new("add")
-                .flat()
+            let button = round(Button::new("add"), phone)
                 .size(ButtonSize::Icon)
                 .icon("list-add")
                 .label("Add event")
@@ -184,35 +192,31 @@ impl Diary {
                 .chosen(self.adding_from_button())
                 .on_click(move |_, window, cx| act(window, cx))
                 .build(style);
-            let button = self.ring.control(button, "add".into(), radius::BUTTON, cx);
+            let button = self.ring.control(button, "add".into(), radius::PILL, cx);
             noted(button, &self.plus)
         });
         let header = HeaderBar::new("header").gap(px(space::S));
         if room == Room::Phone {
             // The month is said under it, large.
             // The calendars are where a wider window has its sidebar.
-            let calendars = |diary: &mut Diary, _: &mut Window, _: &mut Context<Diary>| {
-                diary.show_dialog(Open::Calendars);
-            };
             // They're behind it, so it's marked while any invitation waits.
             let label = match self.waiting.is_empty() {
                 true => "Calendars",
                 false => "Calendars, with invitations to answer",
             };
-            let button = self.icon_button(
-                "calendars",
-                "calendars",
-                (label, None),
-                style,
-                cx,
-                calendars,
-            );
+            let button = round(Button::new("calendars"), phone)
+                .size(ButtonSize::Icon)
+                .icon("calendars")
+                .label(label)
+                .on_click(Self::on(cx, |diary, _| diary.show_dialog(Open::Calendars)))
+                .build(style);
+            let button = self.ring.control(button, "calendars".into(), radius::PILL, cx);
             let marked = div()
                 .relative()
                 .child(button)
                 .when(!self.waiting.is_empty(), |button| {
                     let mark = div().size(px(8.)).rounded_full().bg(style.accent);
-                    button.child(mark.absolute().top(px(5.)).right(px(5.)))
+                    button.child(mark.absolute().top(px(2.)).right(px(2.)))
                 });
             return header
                 .start_buttons(true)
@@ -226,8 +230,7 @@ impl Diary {
         let act = Self::act(cx, move |diary, _, _| diary.flap = Some(!out));
         // Lit while the sidebar's out. Pressed or not says the rest, so its
         // name stays the same.
-        let flap = Button::new("sidebar")
-            .flat()
+        let flap = round(Button::new("sidebar"), phone)
             .size(ButtonSize::Icon)
             .icon("sidebar-show")
             .label("Sidebar")
@@ -238,7 +241,7 @@ impl Diary {
             .build(style);
         let flap = self
             .ring
-            .control(flap, "sidebar".into(), radius::BUTTON, cx);
+            .control(flap, "sidebar".into(), radius::PILL, cx);
         header
             .start_buttons(!out)
             .start(flap)
@@ -351,6 +354,8 @@ impl Diary {
             .item(about)
             .items(self.can_set().then_some(settings));
         MenuButton::new("main-menu")
+            .pill()
+            .when(self.phone, |button| button.role(ButtonRole::Neutral))
             .icon("open-menu")
             .label("Menu")
             .menu(menu)
@@ -1227,7 +1232,6 @@ impl Render for Diary {
         let card = self.card(&raised, window, cx);
         let shown = self.dialog.shown().map(|(open, phase)| (*open, phase));
         let dialog = shown.map(|(open, phase)| self.dialog(open, phase, &raised, window, cx));
-        let picker = self.picker(&raised, window, cx);
         let menu = self.menu(window, cx);
         let surface: Stateful<Div> = div()
             .id("surface")
@@ -1244,7 +1248,6 @@ impl Render for Diary {
             .child(split)
             .children(card)
             .children(dialog)
-            .children(picker)
             .children(menu)
             .child(
                 // Over the bar at the bottom, not on it. They keep clear of a floating one by

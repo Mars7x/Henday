@@ -264,6 +264,11 @@ pub(super) struct Listing {
 /// What a listing goes by: the words, the day it's from, today and the events.
 type ListingKey = (String, Date, Date, Listed);
 
+/// Time zones by name, with what's said of each, and what they go by: those there are
+/// besides the usual ones, and when.
+type Zones = Rc<[(String, skaera::SharedString)]>;
+type ZonesKey = ([Option<String>; 3], DateTime);
+
 pub struct Diary {
     /// All there is. What's below it is made from it, by `list`.
     book: Book,
@@ -289,6 +294,9 @@ pub struct Diary {
     events: RefCell<Option<(Listed, Rc<[CalendarEvent]>)>>,
     /// The same of those that are listed, which a search goes through every event for.
     listing: RefCell<Option<(ListingKey, Rc<Listing>)>>,
+    /// The time zones there's a choice of, and what they were made from: each has its
+    /// hours from UTC on a day looked up, too much to do again as its menu scrolls.
+    zones: RefCell<Option<(ZonesKey, Zones)>>,
     /// How many of them are drawn: more as the list is scrolled to its end.
     listed: Cell<usize>,
     now: DateTime,
@@ -337,7 +345,9 @@ pub struct Diary {
     /// Why what was written couldn't be kept.
     refused: Option<String>,
     /// The day being picked, and where its month has got to.
-    picking: Shown<Picking>,
+    picking: Option<Picking>,
+    /// What had the keyboard as it opened.
+    picked_from: Option<FocusHandle>,
     picked: Date,
     /// The calendar being made, as far as it's got.
     making: Option<accounts::Making>,
@@ -506,6 +516,7 @@ impl Diary {
             entries: Rc::default(),
             events: RefCell::default(),
             listing: RefCell::default(),
+            zones: RefCell::default(),
             listed: Cell::default(),
             now,
             cursor: CalendarCursor::day(today),
@@ -532,7 +543,8 @@ impl Diary {
             done: None,
             choosing: Shown::new(),
             refused: None,
-            picking: Shown::new(),
+            picking: None,
+            picked_from: None,
             picked: today,
             naming,
             deleting: None,
@@ -1121,7 +1133,7 @@ impl Diary {
         cx: &mut Context<Self>,
     ) {
         self.watch(&draft, window, cx);
-        self.refused = None;
+        (self.refused, self.picking, self.picked_from) = (None, None, None);
         if let Some(left) = self.left.take() {
             self.toasts
                 .update(cx, |toasts, cx| toasts.dismiss(left, cx));
@@ -1345,7 +1357,6 @@ impl Diary {
     fn close_dialog(&mut self) {
         self.open = None;
         self.choosing.open = false;
-        self.picking.open = false;
     }
 
     /// Keeps the draft, once it makes sense: asking first how much of a

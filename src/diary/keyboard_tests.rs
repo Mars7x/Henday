@@ -455,7 +455,7 @@ fn a_time_is_turned_to_on_a_phone(cx: &mut TestAppContext) {
     window.run_until_parked();
     assert_eq!(times(window), ["18:00:00", "19:00:00"]);
     press(window, "escape");
-    assert!(has(&diary, window, |diary| !diary.picking.open && diary.draft.is_some()));
+    assert!(has(&diary, window, |diary| diary.picking.is_none() && diary.draft.is_some()));
 }
 
 /// The month's last week comes clear of a phone's tabs when it's gone to.
@@ -502,7 +502,7 @@ fn a_birthday_is_turned_to(cx: &mut TestAppContext) {
     press(window, "ctrl-n");
     diary.update(window, |diary, cx| {
         diary.picked = diary.draft.as_ref().unwrap().first;
-        diary.picking.show(super::Picking::First, Default::default());
+        diary.picking = Some(super::Picking::First);
         cx.notify();
     });
     window.run_until_parked();
@@ -799,4 +799,83 @@ fn closing_search_lights_only_what_was_lit(cx: &mut TestAppContext) {
     assert!(lit(window));
     press(window, "ctrl-f escape");
     assert!(lit(window), "back to what was lit");
+}
+
+/// What a day or time is picked from opens in the event, under its line, in a sheet and in a
+/// card: everything else stays in sight, and moves to make room.
+#[skaera::test]
+fn a_picker_opens_under_its_line(cx: &mut TestAppContext) {
+    for wide in [360., 1100.] {
+        let (diary, window) = sample(cx, View::Week);
+        window.simulate_resize(size(px(wide), px(800.)));
+        window.run_until_parked();
+        press(window, "ctrl-n");
+        let first = has(&diary, window, |diary| diary.draft.as_ref().unwrap().first);
+        let starts = format!("Starts: {}", editor::day(first, 2026));
+        let place = |window: Window, id: &'static str| window.debug_bounds(id);
+        assert!(place(window, "picker-card").is_none());
+        focus(window, &starts);
+        press(window, "enter");
+        window.run_until_parked();
+        let card = place(window, "picker-card").expect("the month");
+        let (over, under) = (place(window, "set-first"), place(window, "set-calendar"));
+        assert!(card.top() >= over.unwrap().bottom(), "{wide}");
+        assert!(card.bottom() <= under.unwrap().top(), "{wide}");
+        assert!(card.left() >= px(0.) && card.right() <= px(wide), "{wide}");
+        // Escape closes it alone, and the keyboard's back where it was.
+        press(window, "escape");
+        assert!(has(&diary, window, |diary| diary.picking.is_none() && diary.draft.is_some()));
+        assert_eq!(focused(window), starts);
+        // So does what opened it.
+        press(window, "enter");
+        focus(window, &starts);
+        press(window, "enter");
+        assert!(has(&diary, window, |diary| diary.picking.is_none()));
+        // An end that's yet to be chosen has no line to open under but the first day's.
+        focus(window, "End date");
+        press(window, "enter");
+        assert!(place(window, "picker-card").is_some(), "{wide}");
+        press(window, "right enter");
+        let last = has(&diary, window, |diary| diary.draft.as_ref().unwrap().last);
+        assert_eq!(last, plus(first, 1));
+    }
+}
+
+/// A finger on a wheel turns it, and doesn't pull the sheet it's in.
+#[skaera::test]
+fn a_wheel_in_a_sheet_is_turned_by_a_finger(cx: &mut TestAppContext) {
+    let (diary, window) = sample(cx, View::Agenda);
+    window.simulate_typing_on_screen();
+    window.simulate_resize(size(px(360.), px(800.)));
+    window.run_until_parked();
+    press(window, "ctrl-n");
+    focus(window, "Starts at: 17:00");
+    press(window, "enter");
+    let at = window.debug_bounds("wheels-hour").expect("the wheels").center();
+    let sheet = |window: Window| window.debug_bounds("set-first").unwrap().top();
+    let was = sheet(window);
+    let mut finger = |down: f32, touch_phase: skaera::TouchPhase| {
+        window.simulate_event(skaera::ScrollWheelEvent {
+            position: at,
+            delta: skaera::ScrollDelta::Pixels(point(px(0.), px(down))),
+            touch_phase,
+            ..Default::default()
+        });
+        window.run_until_parked();
+    };
+    finger(0., skaera::TouchPhase::Started);
+    (0..8).for_each(|_| finger(9., skaera::TouchPhase::Moved));
+    assert_eq!(sheet(window), was);
+    window.simulate_event(skaera::ScrollWheelEvent {
+        position: at,
+        touch_phase: skaera::TouchPhase::Ended,
+        ..Default::default()
+    });
+    window.run_until_parked();
+    let from = diary.read_with(window, |diary, cx| {
+        diary.draft.as_ref().unwrap().time(false, cx).unwrap().hour()
+    });
+    // Flung, it may go on past midnight.
+    assert_ne!(from, 17);
+    assert!(has(&diary, window, |diary| diary.draft.is_some()));
 }

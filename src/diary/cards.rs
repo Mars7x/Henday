@@ -4,7 +4,7 @@
 use super::draft::{Draft, Repeats};
 use super::editor::day;
 use super::page::bar;
-use super::{Card, Choice, Diary, Open};
+use super::{Card, Choice, Diary, Open, Zones};
 use crate::entries::{
     ALERTS, ANYWHERE, Group, alert_words, kept_colour, month_day_words, often_words, repeat_words,
     unit_words, zones,
@@ -66,8 +66,12 @@ impl Diary {
             })
             .open(self.card.open)
             .width(360.)
-            .held(self.choosing.open || self.picking.open)
-            .on_close(Self::act(cx, move |diary, _, cx| {
+            .held(self.choosing.open)
+            .on_close(Self::act(cx, move |diary, window, cx| {
+                // What a day or time is picked from goes first.
+                if diary.picking.is_some() {
+                    return diary.close_picker(window);
+                }
                 diary.card.open = false;
                 if what == Card::Draft {
                     diary.leave_draft(cx);
@@ -836,8 +840,8 @@ impl Diary {
                     _ => None,
                 });
                 let others = [self.zone_here(), draft.zone.clone(), came.clone().flatten()];
-                let zones = zones(&others, draft.first.at(12, 0, 0, 0));
-                let zones = zones.into_iter().map(|(name, words)| (Some(name), words));
+                let zones = self.zones(others, draft.first.at(12, 0, 0, 0));
+                let zones = zones.iter().cloned().map(|(name, words)| (Some(name), words));
                 let anywhere = draft.zone.is_none() || came == Some(None);
                 let anywhere = anywhere.then(|| (None, ANYWHERE.into()));
                 let zones = anywhere.into_iter().chain(zones).map(|(zone, words)| {
@@ -849,6 +853,19 @@ impl Diary {
             }
         };
         Some(self.choices(menu, window, cx))
+    }
+
+    fn zones(&self, others: [Option<String>; 3], at: DateTime) -> Zones {
+        let key = (others, at);
+        let mut made = self.zones.borrow_mut();
+        match &*made {
+            Some((before, zones)) if *before == key => zones.clone(),
+            _ => {
+                let zones: Zones = zones(&key.0, key.1).into();
+                *made = Some((key, zones.clone()));
+                zones
+            }
+        }
     }
 
     fn choices(

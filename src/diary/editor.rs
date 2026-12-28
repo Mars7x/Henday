@@ -14,7 +14,7 @@ use skaera::widgets::icons::icon;
 use skaera::widgets::motion::{OpeningRows, Phase};
 use skaera::widgets::style::{radius, space, text};
 use skaera::widgets::{
-    Adjustment, Button, ButtonSize, Calendar, Dialog, Entry, Popover, ResponseAppearance,
+    Adjustment, Button, ButtonSize, Calendar, Dialog, Entry, ResponseAppearance,
     SpinButton, Style, TimeWheel,
 };
 use skaera::{
@@ -56,6 +56,15 @@ enum Opens {
     Wheels(Picking),
 }
 
+impl Opens {
+    fn picks(self) -> Option<Picking> {
+        match self {
+            Opens::Menu(_) => None,
+            Opens::Month(which, _) | Opens::Wheels(which) => Some(which),
+        }
+    }
+}
+
 /// A line of the card, after the icon that says what it's about.
 fn line(symbol: Option<&'static str>, style: &Style) -> Div {
     let mark = symbol.map(|name| icon(name, 16.).into_any_element());
@@ -75,6 +84,31 @@ fn led(mark: Option<AnyElement>, style: &Style) -> Div {
             .text_color(style.muted)
             .children(mark),
     )
+}
+
+/// Which of the lines, by their `names`, what's picked from opens under, and a name for it:
+/// the same for both times of one line, whose wheels then stay as they are. An end or a last
+/// day still to be chosen has no line of its own yet.
+fn picks_under(
+    which: Picking,
+    names: &[&'static str],
+    draft: &Draft,
+) -> Option<(&'static str, &'static str)> {
+    let ends = names.contains(&"ends");
+    let days = draft.first != draft.last;
+    Some(match which {
+        Picking::First => ("when", "pick-day"),
+        Picking::Last if ends && days => ("ends", "pick-last-day"),
+        Picking::Last => ("when", "pick-day"),
+        Picking::From | Picking::To if draft.all_day => return None,
+        Picking::From if days || !ends => ("when", "pick-time"),
+        Picking::To if !ends => ("when", "pick-time"),
+        Picking::From | Picking::To => ("ends", "pick-end-time"),
+        Picking::Until => {
+            let repeat = ["until", "month-day", "week-days", "every", "repeat"];
+            (repeat.into_iter().find(|name| names.contains(name))?, "pick-until")
+        }
+    })
 }
 
 /// What's in a line, side by side.
@@ -236,7 +270,18 @@ impl Diary {
         // Another draft's are there from the start.
         let id = draft.id.map_or("lines-new".to_owned(), |id| format!("lines-{id}"));
         let rows = OpeningRows::new(SharedString::from(id)).gap(10.);
-        let rows = lines.into_iter().fold(rows, |rows, (name, line)| rows.row(name, line));
+        let names: Vec<_> = lines.iter().map(|(name, _)| *name).collect();
+        let mut picking = self.picking.and_then(|which| {
+            let (under, row) = picks_under(which, &names, draft)?;
+            Some((under, row, self.picker(which, draft, style, window, cx)))
+        });
+        let rows = lines.into_iter().fold(rows, |rows, (name, line)| {
+            let rows = rows.row(name, line);
+            match picking.take_if(|(under, ..)| *under == name) {
+                Some((_, row, picker)) => rows.row(row, picker),
+                None => rows,
+            }
+        });
         let rows = rows.row("offered", offered);
         div().child(match refused {
             Some(refused) => rows.row("refused", refused),
@@ -468,6 +513,7 @@ impl Diary {
             .size(ButtonSize::Small)
             .label(words)
             .chevron(chevron)
+            .when_some(opens.picks(), |button, which| button.chosen(self.picking == Some(which)))
             .on_click(Self::opening(opens, from.clone(), cx))
             .build(style)
             .px(px(space::M))
@@ -482,17 +528,20 @@ impl Diary {
         from: Rc<Cell<Bounds<skaera::Pixels>>>,
         cx: &Context<Self>,
     ) -> impl Fn(&skaera::ClickEvent, &mut Window, &mut skaera::App) + 'static {
-        Self::on(cx, move |diary, _| match opens {
-            Opens::Menu(choice) => diary.choosing.show(choice, from.get()),
-            Opens::Month(which, date) => {
-                diary.picked = date;
-                diary.far.close();
-                diary.picking.show(which, from.get());
+        cx.listener(move |diary, _, window, cx| {
+            match opens {
+                Opens::Menu(choice) => diary.choosing.show(choice, from.get()),
+                Opens::Month(which, date) => {
+                    diary.picked = date;
+                    diary.far.close();
+                    diary.pick(which, window, cx);
+                }
+                Opens::Wheels(which) => {
+                    diary.wheels.rest();
+                    diary.pick(which, window, cx);
+                }
             }
-            Opens::Wheels(which) => {
-                diary.wheels.rest();
-                diary.picking.show(which, from.get());
-            }
+            cx.notify();
         })
     }
 
@@ -580,10 +629,75 @@ impl Diary {
         beside().gap(px(space::XS)).children(days)
     }
 
+    /// What's picked from, right under what it changes: the event makes room for it, so
+    /// all of it stays in sight, in a phone's sheet and in a window's card.
+    fn picker(
+        &self,
+        which: Picking,
+        draft: &Draft,
+        style: &Style,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let picker = match which {
+            Picking::From | Picking::To => self.time_wheels(draft, which == Picking::To, style, cx),
+            _ => self.days_picker(which, draft, style, window, cx),
+        };
+        div()
+            .id("picker-card")
+            .debug_selector(|| "picker-card".into())
+            .role(skaera::Role::Group)
+            .aria_label(match which {
+                Picking::First => "First day",
+                Picking::Last => "Last day",
+                Picking::Until => "Last day it repeats",
+                Picking::From => "Start time",
+                Picking::To => "End time",
+            })
+            .pl(px(16. + space::M))
+            .on_key_down(cx.listener(|diary, event: &skaera::KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() {
+                    diary.close_picker(window);
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
+            .child(picker)
+    }
+
+    /// Opens what's picked from, or closes it if it's that already.
+    fn pick(&mut self, which: Picking, window: &mut Window, cx: &mut Context<Self>) {
+        if self.picking == Some(which) {
+            return self.close_picker(window);
+        }
+        if self.picking.is_none() {
+            self.picked_from = window.focused(cx);
+        }
+        self.picking = Some(which);
+        // A phone's keyboard makes way for it.
+        window.focus(&self.picker_days);
+    }
+
+    /// The keyboard goes back to what opened it, but not up on a phone's screen for a field
+    /// that was typed in before.
+    pub(super) fn close_picker(&mut self, window: &mut Window) {
+        self.picking = None;
+        let keys = !self.types_on_screen || window.focus_visible();
+        if let Some(from) = self.picked_from.take().filter(|_| keys) {
+            window.focus(&from);
+        }
+    }
+
     /// The wheels a time is turned to on, in steps of five minutes.
-    fn time_picker(&self, draft: &Draft, end: bool, style: &Style, cx: &mut Context<Self>) -> Popover {
+    fn time_wheels(
+        &self,
+        draft: &Draft,
+        end: bool,
+        style: &Style,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let clock = self.settings.clock();
-        let wheels = TimeWheel::new("wheels", draft.time(end, cx).unwrap_or_default(), &self.wheels)
+        TimeWheel::new("wheels", draft.time(end, cx).unwrap_or_default(), &self.wheels)
             .clock(clock)
             .every(5)
             .focus_ring(&self.ring)
@@ -593,29 +707,21 @@ impl Diary {
                 }
                 cx.notify();
             }))
-            .build(style, cx);
-        Popover::new("picker-card")
-            .label(if end { "End time" } else { "Start time" })
-            .anchor(self.picking.from)
-            .width(if self.settings.twelve_hours { 260. } else { 200. })
-            .open(self.picking.open)
-            .on_close(Self::act(cx, |diary, _, _| diary.picking.open = false))
-            .child(wheels)
+            .build(style, cx)
+            .track_focus(&self.picker_days)
+            .into_any_element()
     }
 
     /// The month a day is picked from.
-    pub(super) fn picker(
+    fn days_picker(
         &self,
+        which: Picking,
+        draft: &Draft,
         style: &Style,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<Popover> {
-        let which = self.picking.what?;
-        let draft = self.draft.as_ref()?;
-        if let Picking::From | Picking::To = which {
-            return Some(self.time_picker(draft, which == Picking::To, style, cx));
-        }
-        let month = Calendar::new("picker", self.picked)
+    ) -> AnyElement {
+        Calendar::new("picker", self.picked)
             .week_starts(self.starts())
             .today(self.today())
             .selected(match which {
@@ -628,7 +734,7 @@ impl Diary {
             .focus(&self.picker_days)
             .focus_ring(&self.ring)
             .on_cursor(Self::on(cx, |diary, &date| diary.picked = date))
-            .on_select(Self::on(cx, move |diary, &date| {
+            .on_select(cx.listener(move |diary, &date, window, cx| {
                 if let Some(draft) = &mut diary.draft {
                     match which {
                         Picking::First => draft.start_on(date),
@@ -637,23 +743,10 @@ impl Diary {
                         Picking::From | Picking::To => {}
                     }
                 }
-                diary.picking.open = false;
+                diary.close_picker(window);
+                cx.notify();
             }))
-            .build(style, window, cx);
-        Some(
-            Popover::new("picker-card")
-                .label(match which {
-                    Picking::First => "First day",
-                    Picking::Last => "Last day",
-                    Picking::Until => "Last day it repeats",
-                    Picking::From | Picking::To => "Time",
-                })
-                .anchor(self.picking.from)
-                .width(300.)
-                .initial_focus(&self.picker_days)
-                .open(self.picking.open)
-                .on_close(Self::act(cx, |diary, _, _| diary.picking.open = false))
-                .child(month),
-        )
+            .build(style, window, cx)
+            .into_any_element()
     }
 }
