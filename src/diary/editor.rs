@@ -11,7 +11,7 @@ use crate::entries::{
 use henday_core::{Custom, Unit};
 use skaera::widgets::calendar::Date;
 use skaera::widgets::icons::icon;
-use skaera::widgets::motion::Phase;
+use skaera::widgets::motion::{OpeningRows, Phase};
 use skaera::widgets::style::{radius, space, text};
 use skaera::widgets::{
     Adjustment, Button, ButtonSize, Calendar, Dialog, Entry, Popover, ResponseAppearance,
@@ -28,6 +28,9 @@ use std::rc::Rc;
 const DAY: f32 = 30.;
 /// How tall a line's controls are, for its icon to be level with them.
 const LINE: f32 = 34.;
+/// Lines of an event, each by a name for it to open and close by.
+type Lines = Vec<(&'static str, Div)>;
+
 /// Room round what scrolls for the keyboard's ring.
 const RING: f32 = 4.;
 
@@ -194,12 +197,12 @@ impl Diary {
         let menu = Opens::Menu(Choice::Calendar);
         let calendar = self.value("set-calendar", calendar, says, true, menu, style, cx);
         let mut lines = self.when_lines(draft, style, cx);
-        lines.push(line(Some("calendars"), style).child(beside().child(calendar)));
+        lines.push(("calendar", line(Some("calendars"), style).child(beside().child(calendar))));
         if draft.has_place(cx) {
             let place = Entry::new("edit-place", draft.place.clone())
                 .focus_ring(&self.ring)
                 .build(style, cx);
-            lines.push(line(Some("location"), style).child(beside().child(place)));
+            lines.push(("place", line(Some("location"), style).child(beside().child(place))));
         }
         lines.extend(self.repeat_lines(draft, style, window, cx));
         if draft.alert.is_some() {
@@ -207,29 +210,32 @@ impl Diary {
             let says = format!("Alert: {words}");
             let menu = Opens::Menu(Choice::Alert);
             let alert = self.value("set-alert", words, says, true, menu, style, cx);
-            lines.push(line(Some("alarm"), style).child(beside().child(alert)));
+            lines.push(("alert", line(Some("alarm"), style).child(beside().child(alert))));
         }
         if draft.has_notes(cx) {
             let notes = Entry::new("edit-notes", draft.notes.clone())
                 .focus_ring(&self.ring)
                 .build(style, cx);
-            lines.push(line(Some("notes"), style).child(beside().child(notes)));
+            lines.push(("notes", line(Some("notes"), style).child(beside().child(notes))));
         }
         if self.zone_differs(draft) {
             let words = draft.zone.as_deref().map_or(ANYWHERE.to_owned(), city);
             let says = format!("Time zone: {words}");
             let menu = Opens::Menu(Choice::Zone);
             let zone = self.value("set-zone", words, says, true, menu, style, cx);
-            lines.push(line(Some("globe"), style).child(beside().child(zone)));
+            lines.push(("zone", line(Some("globe"), style).child(beside().child(zone))));
         }
+        let offered = self.offered_lines(draft, style, cx);
         let refused = self.refused.clone().map(|why| self.wrong(why, style));
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(10.))
-            .children(lines)
-            .child(self.offered_lines(draft, style, cx))
-            .children(refused)
+        // Another draft's are there from the start.
+        let id = draft.id.map_or("lines-new".to_owned(), |id| format!("lines-{id}"));
+        let rows = OpeningRows::new(SharedString::from(id)).gap(10.);
+        let rows = lines.into_iter().fold(rows, |rows, (name, line)| rows.row(name, line));
+        let rows = rows.row("offered", offered);
+        div().child(match refused {
+            Some(refused) => rows.row("refused", refused),
+            None => rows,
+        })
     }
 
     /// Whether its times are by another clock than the reader's.
@@ -239,7 +245,7 @@ impl Diary {
 
     /// When it is: on one line, unless it ends on another day or its times
     /// take more room than that.
-    fn when_lines(&self, draft: &Draft, style: &Style, cx: &mut Context<Self>) -> Vec<Div> {
+    fn when_lines(&self, draft: &Draft, style: &Style, cx: &mut Context<Self>) -> Lines {
         let to = || div().flex_none().text_color(style.muted).child("to");
         let first = {
             let says = format!("Starts: {}", day(draft.first));
@@ -256,31 +262,31 @@ impl Diary {
         let clock = || line(Some("clock"), style);
         let mut lines = if draft.all_day {
             let days = beside().child(first);
-            vec![clock().child(match ends {
+            vec![("when", clock().child(match ends {
                 Some(last) => days.child(to()).child(last),
                 None => days,
-            })]
+            }))]
         } else {
             let from = self.time_field("edit-from", draft, false, style, cx);
             let until = self.time_field("edit-to", draft, true, style, cx);
             let under = |mark| led(mark, style);
             match ends {
                 Some(last) => vec![
-                    clock().child(beside().child(first).child(from)),
-                    under(Some("to".into_any_element())).child(beside().child(last).child(until)),
+                    ("when", clock().child(beside().child(first).child(from))),
+                    ("ends", under(Some("to".into_any_element())).child(beside().child(last).child(until))),
                 ],
                 None if self.settings.twelve_hours || text::scale() > 1.1 => vec![
-                    clock().child(beside().child(first)),
-                    under(None).child(beside().child(from).child(to()).child(until)),
+                    ("when", clock().child(beside().child(first))),
+                    ("ends", under(None).child(beside().child(from).child(to()).child(until))),
                 ],
                 None => {
                     let times = beside().child(first).child(from).child(to()).child(until);
-                    vec![clock().child(times)]
+                    vec![("when", clock().child(times))]
                 }
             }
         };
         if let Err(wrong) = draft.when(cx) {
-            lines.push(div().pl(px(16. + space::M)).child(self.wrong(wrong, style)));
+            lines.push(("wrong", div().pl(px(16. + space::M)).child(self.wrong(wrong, style))));
         }
         lines
     }
@@ -292,7 +298,7 @@ impl Diary {
         style: &Style,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Vec<Div> {
+    ) -> Lines {
         let words = match &draft.repeats {
             Repeats::Never => return Vec::new(),
             Repeats::Plain(often) => often_words(*often).to_owned(),
@@ -302,19 +308,19 @@ impl Diary {
         let says = format!("Repeat: {words}");
         let menu = Opens::Menu(Choice::Repeat);
         let often = self.value("set-repeat", words, says, true, menu, style, cx);
-        let mut lines = vec![line(Some("repeat"), style).child(beside().child(often))];
+        let mut lines = vec![("repeat", line(Some("repeat"), style).child(beside().child(often)))];
         if let Repeats::Custom(custom) = &draft.repeats {
-            lines.push(line(None, style).child(self.every(custom, style, window, cx)));
+            lines.push(("every", line(None, style).child(self.every(custom, style, window, cx))));
             match custom.unit {
                 Unit::Week => {
-                    lines.push(line(None, style).child(self.days_of_week(custom, style, cx)))
+                    lines.push(("week-days", line(None, style).child(self.days_of_week(custom, style, cx))))
                 }
                 Unit::Month => {
                     let on = month_day_words(custom.on, draft.first);
                     let says = format!("On: {on}");
                     let menu = Opens::Menu(Choice::MonthDay);
                     let on = self.value("set-month-day", on, says, true, menu, style, cx);
-                    lines.push(line(None, style).child(beside().child(on)));
+                    lines.push(("month-day", line(None, style).child(beside().child(on))));
                 }
                 Unit::Day | Unit::Year => {}
             }
@@ -339,7 +345,7 @@ impl Diary {
                 .size(px(LINE));
             let on = self.ring.control(on, "no-end".into(), radius::BUTTON, cx);
             let words = div().text_color(style.muted).child("Until");
-            lines.push(line(None, style).child(beside().child(words).child(until).child(on)));
+            lines.push(("until", line(None, style).child(beside().child(words).child(until).child(on))));
         }
         lines
     }

@@ -177,12 +177,11 @@ impl Entry {
         }
     }
 
-    /// Whether `words` are in its title, place or notes, in any case.
+    /// Whether `words`, in lower case, are in its title, place or notes, in any case.
     pub fn matches(&self, words: &str) -> bool {
-        let words = words.to_lowercase();
         [&self.title, &self.place, &self.notes]
             .iter()
-            .any(|text| text.to_lowercase().contains(&words))
+            .any(|text| text.to_lowercase().contains(words))
     }
 
     /// Its order in a day: whole days first, then by when it starts.
@@ -230,6 +229,20 @@ pub fn agenda<'a>(
         }
     }
     agenda
+}
+
+/// `entries` by day as a search lists them: those from `today` on, the next first, then
+/// those before it, the latest first. And how many days are of the first kind.
+pub fn found<'a>(
+    entries: impl Iterator<Item = &'a Entry>,
+    today: Date,
+) -> (Vec<(Date, Vec<&'a Entry>)>, usize) {
+    let (coming, past): (Vec<_>, Vec<_>) = entries.partition(|entry| entry.days().1 >= today);
+    let mut days = agenda(coming.into_iter(), today, i32::from(i16::MAX) * 200);
+    let coming = days.len();
+    let past = agenda(past.into_iter(), Date::MIN, i32::from(i16::MAX) * 200);
+    days.extend(past.into_iter().rev());
+    (days, coming)
 }
 
 /// A time as people write one: "9", "9:30", "09.30", "0930", "9:30 pm",
@@ -625,6 +638,24 @@ pub mod tests {
         );
         assert_eq!(titles(0), ["Visit", "Stand-up", "Lunch"]);
         assert_eq!(titles(1), ["Swim"]);
+    }
+
+    #[test]
+    fn a_search_lists_whats_next_and_then_the_latest_before() {
+        let at = |year, day| EventTime::Timed {
+            start: Date::constant(year, 12, day).at(9, 0, 0, 0),
+            end: Date::constant(year, 12, day).at(10, 0, 0, 0),
+        };
+        let entries = [
+            entry("Oldest", at(2019, 1)),
+            entry("Yesterday", at(2026, 21)),
+            entry("Next year", at(2027, 1)),
+            entry("Today", at(2026, 22)),
+        ];
+        let (days, coming) = found(entries.iter(), Date::constant(2026, 12, 22));
+        let titles: Vec<_> = days.iter().map(|(_, on)| on[0].title.to_string()).collect();
+        assert_eq!(titles, ["Today", "Next year", "Yesterday", "Oldest"]);
+        assert_eq!(coming, 2);
     }
 
     #[test]

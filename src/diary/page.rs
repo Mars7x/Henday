@@ -2,14 +2,14 @@
 //! the foot.
 
 use super::settings::Page;
-use super::{Card, Diary, Kept, LOW, Open, Room, VIEWS, View, plus};
-use crate::entries::{Entry, Group, agenda};
+use super::{Card, Diary, Kept, LOW, Listing, Open, Room, VIEWS, View, plus};
+use crate::entries::{self, Entry, Group, agenda};
 use henday_core::When;
 use skaera::widgets::calendar::{Date, DateTime};
 use skaera::widgets::dialog::content_palette;
 use skaera::widgets::icons::icon;
 use skaera::widgets::menu::Align;
-use skaera::widgets::motion::{self, reveal_still};
+use skaera::widgets::motion::{self, OpeningRows, reveal_still};
 use skaera::widgets::navigation::{
     breakpoints, floating_room, page_title,
 };
@@ -27,6 +27,7 @@ use skaera::{
     SharedString, Stateful, Window, canvas, div, kept, prelude::*, px, rgb,
 };
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 /// `element`, keeping where it's drawn in `bounds`.
@@ -48,12 +49,17 @@ pub(super) fn bar(colour: CalendarColour, style: &Style) -> Div {
         .bg(colour.colour(style))
 }
 
-/// "Monday, December 21", with "Today" or "Tomorrow" where it is.
+/// How many events are listed at first, and how many more as they've been scrolled through.
+const LISTED: usize = 40;
+
+/// "Monday, December 21", with "Today" or "Tomorrow" where it is, and the year if it's
+/// another.
 fn day_title(date: Date, today: Date) -> String {
     let day = date.strftime("%A, %B %-d");
     match date {
         _ if date == today => format!("Today, {day}"),
         _ if date == plus(today, 1) => format!("Tomorrow, {day}"),
+        _ if date.year() != today.year() => format!("{day}, {}", date.year()),
         _ => day.to_string(),
     }
 }
@@ -530,7 +536,7 @@ impl Diary {
             Kept::Failed(_) => ("Not available".into(), true),
             Kept::Saved => self
                 .online_words()
-                .unwrap_or(("Saved on this computer".into(), false)),
+                .unwrap_or(("Saved on this device".into(), false)),
         };
         (words, if wrong { style.error } else { style.muted })
     }
@@ -652,6 +658,8 @@ impl Diary {
             .clock(self.settings.clock())
             .today(self.today())
             .open_days(phone)
+            // A phone has them over the page.
+            .weekdays(!phone)
             .when(self.floats(), |month| month.room_below(floating_room(window)))
             .focus(&self.page)
             .focus_ring(&self.ring)
@@ -699,7 +707,6 @@ impl Diary {
         div()
             .id("days-section")
             .flex_none()
-            .child(Calendar::weekday_letters(self.starts(), style))
             .child(strip.build(window))
             .focus_section()
     }
@@ -766,8 +773,8 @@ impl Diary {
         window: &Window,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let days = self.agenda_days(words);
-        if days.is_empty() {
+        let listing = self.listing(words);
+        if listing.days.is_empty() {
             let (title, line) = match words.is_empty() {
                 true => (
                     "Nothing coming up",
@@ -784,20 +791,46 @@ impl Diary {
                 .build(style)
                 .into_any_element();
         }
+        // More of them, with a page's height still to scroll.
+        let scroll = &self.list_scroll;
+        let left = scroll.max_offset().height + scroll.offset().y;
+        let most = self.listed.get();
+        if most < listing.count && left < scroll.bounds().size.height {
+            self.listed.set(most + LISTED);
+        }
+        let most = self.listed.get();
         let shown = (
-            (self.cursor.date, words.to_owned(), phone),
+            (self.cursor.date, words.to_owned(), phone, most.min(listing.count)),
             (self.today(), self.settings.clock(), self.listed_from()),
         );
-        let words = words.to_owned();
         let groups = Self::still(
             "days-listed",
             shown,
             style,
             cx,
             move |diary, style, _, cx| {
-                let days = diary.agenda_days(&words);
-                let groups = days.iter().enumerate().map(|(at, (day, entries))| {
-                    diary.group(*day, entries, at == 0, phone, style, cx)
+                let mut before = 0;
+                let days = listing.days.iter().take_while(|(_, on)| {
+                    let within = before < most;
+                    before += on.len();
+                    within
+                });
+                let groups = days.enumerate().map(|(at, (day, on))| {
+                    let on: Vec<_> = on.iter().map(|&entry| &diary.entries[entry]).collect();
+                    let group = diary.group(*day, &on, at == 0, phone, style, cx);
+                    // What's gone by, after what's to come.
+                    let heading = (at == listing.coming).then(|| {
+                        div()
+                            .id("earlier")
+                            .role(skaera::Role::Heading)
+                            .aria_label("Earlier")
+                            .pb(px(space::L))
+                            .text_size(text::TITLE_3.px())
+                            .line_height(text::TITLE_3.line_px())
+                            .font_weight(FontWeight::BOLD)
+                            .child("Earlier")
+                    });
+                    div().children(heading).child(group)
                 });
                 div()
                     .flex()
@@ -817,24 +850,54 @@ impl Diary {
     }
 
     /// A month's events from the cursor's day on, or those a search found.
-    pub(super) fn agenda_days(&self, words: &str) -> Vec<(Date, Vec<&Entry>)> {
-        match words.is_empty() {
-            true => agenda(self.shown(), self.cursor.date, 31),
+    pub(super) fn listing(&self, words: &str) -> Rc<Listing> {
+        let today = self.today();
+        let key = (words.to_lowercase(), self.cursor.date, today, self.listed_from());
+        let mut made = self.listing.borrow_mut();
+        if let Some((before, listing)) = &*made
+            && *before == key
+        {
+            return listing.clone();
+        }
+        // Another list is seen from its start. The same one, with an event changed in it,
+        // stays where it is.
+        if made.as_ref().is_none_or(|(before, _)| (&before.0, before.1) != (&key.0, key.1)) {
+            self.listed.set(LISTED);
+            self.list_scroll.set_offset(skaera::point(px(0.), px(0.)));
+        }
+        let (days, coming) = match words.is_empty() {
+            true => {
+                let days = agenda(self.shown(), self.cursor.date, 31);
+                let count = days.len();
+                (days, count)
+            }
             false => {
                 // Declined ones too: there's no other way back to them.
                 let found = self
                     .entries
                     .iter()
-                    .filter(|entry| self.sources[entry.calendar].seen() && entry.matches(words));
-                agenda(found, Date::MIN, i32::from(i16::MAX) * 200)
+                    .filter(|entry| self.sources[entry.calendar].seen() && entry.matches(&key.0));
+                entries::found(found, today)
             }
-        }
+        };
+        let places: HashMap<_, _> = self.entries.iter().enumerate().map(|(at, entry)| (entry.id, at)).collect();
+        let place = |entry: &Entry| places[&entry.id];
+        let days: Vec<(Date, Vec<usize>)> = days
+            .into_iter()
+            .map(|(day, on)| (day, on.into_iter().map(place).collect()))
+            .collect();
+        let listing = Rc::new(Listing {
+            count: days.iter().map(|(_, on)| on.len()).sum(),
+            days,
+            coming,
+        });
+        let (_, listing) = made.insert((key, listing));
+        listing.clone()
     }
 
     /// How many a search found, for screen readers alone: anyone else sees.
     fn found_words(&self, words: &str) -> Stateful<Div> {
-        let days = self.agenda_days(words);
-        let found = match days.iter().map(|(_, entries)| entries.len()).sum() {
+        let found = match self.listing(words).count {
             0 => "Nothing found".to_owned(),
             1 => "1 event found".to_owned(),
             many => format!("{many} events found"),
@@ -1037,6 +1100,7 @@ impl Diary {
                 .child(
                     div()
                         .id("shown")
+                        .debug_selector(|| "month-shown".into())
                         .role(skaera::Role::Heading)
                         .aria_label(self.title(room))
                         .flex_1()
@@ -1050,13 +1114,24 @@ impl Diary {
                 .child(self.step_button(1, style, cx))
                 .focus_section()
         });
+        // What's the same in one view as in the next is over them, and stays still.
+        let lettered = phone && !found && self.view != View::Agenda;
+        let letters = lettered.then(|| Calendar::weekday_letters(self.starts(), style));
+        let over = OpeningRows::new("over-view");
+        let over = match steps {
+            Some(steps) => over.row("steps", steps),
+            None => over,
+        };
+        let over = match letters {
+            Some(letters) => over.row("letters", letters),
+            None => over,
+        };
         let days =
             (phone && !found && self.view == View::Week).then(|| self.days(style, window, cx));
         let view = div()
             .size_full()
             .flex()
             .flex_col()
-            .children(steps)
             .children(days)
             .child(div().flex_1().min_h_0().child(page));
         // Another view fades in over the last, and so do other days that are listed.
@@ -1090,6 +1165,7 @@ impl Diary {
                     .narrow(phone)
                     .focus_ring(&self.ring),
             )
+            .child(div().flex_none().child(over))
             .child(div().flex_1().min_h_0().child(view));
         // A phone's page is laid out another way: it fades in over the other.
         let content = motion::crossfade("room-comes", phone, style.main, content);
@@ -1163,13 +1239,17 @@ impl Render for Diary {
             .children(picker)
             .children(menu)
             .child(
-                // Over the bar at the bottom, not on it.
+                // Over the bar at the bottom, not on it. They keep clear of a floating one by
+                // themselves.
                 div()
                     .absolute()
                     .top_0()
                     .left_0()
                     .right_0()
-                    .bottom(px(56. * text::scale().max(1.)))
+                    .bottom(px(match self.floats() {
+                        true => 0.,
+                        false => 56. * text::scale().max(1.),
+                    }))
                     .child(
                         ToastOverlay::new(&self.toasts)
                             .palette(&raised)

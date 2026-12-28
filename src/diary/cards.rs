@@ -610,7 +610,7 @@ impl Diary {
                 .icon("io.github.Mars7x.Henday.svg")
                 .name("Henday")
                 .version(env!("CARGO_PKG_VERSION"))
-                .tagline("A calendar for Linux")
+                .tagline("A calendar")
                 .developer("Mars7x (Andrew Slaiman)")
                 .system_details(system_details(
                     concat!("Henday ", env!("CARGO_PKG_VERSION")),

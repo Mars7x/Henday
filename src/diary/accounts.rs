@@ -764,7 +764,7 @@ impl Diary {
             );
             rows = rows.row(icloud.suffix(does).build(style)).row(
                 ActionRow::new("Stop using iCloud here")
-                    .subtitle("Its calendars leave this computer, and stay in iCloud")
+                    .subtitle("Its calendars leave this device, and stay in iCloud")
                     .suffix(leave)
                     .build(style),
             );
@@ -790,12 +790,12 @@ impl Diary {
         AlertDialog::new("disconnect-icloud", "Disconnect iCloud?")
             .body(match self.book.unsent.is_empty() {
                 true => {
-                    "Its calendars leave this computer, and stay in iCloud. \
+                    "Its calendars leave this device, and stay in iCloud. \
                      Connecting again needs an app-specific password."
                 }
                 false => {
                     "What you’ve changed hasn’t all been sent to iCloud, and that \
-                     will be lost. Its calendars leave this computer, and stay in iCloud."
+                     will be lost. Its calendars leave this device, and stay in iCloud."
                 }
             })
             .response("cancel", "Cancel", ResponseAppearance::Default)

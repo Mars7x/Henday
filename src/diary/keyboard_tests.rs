@@ -508,6 +508,19 @@ fn the_keyboard_goes_back_with_animations_too(cx: &mut TestAppContext) {
 }
 
 #[skaera::test]
+fn a_phones_month_stays_still_between_views(cx: &mut TestAppContext) {
+    let (_, window) = sample(cx, View::Month);
+    window.simulate_resize(size(px(360.), px(800.)));
+    window.run_until_parked();
+    let name = window.debug_bounds("month-shown");
+    assert!(name.is_some());
+    for keys in ["ctrl-2", "ctrl-3", "ctrl-1"] {
+        press(window, keys);
+        assert_eq!(window.debug_bounds("month-shown"), name, "{keys}");
+    }
+}
+
+#[skaera::test]
 fn a_phones_sheets_give_the_keyboard_back(cx: &mut TestAppContext) {
     let (diary, window) = sample(cx, View::Agenda);
     window.simulate_resize(size(px(400.), px(800.)));

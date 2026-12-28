@@ -249,6 +249,18 @@ impl<T> Shown<T> {
 /// The events and the calendars they're in, which say how they look.
 type Listed = (Rc<Vec<Entry>>, Vec<Source>);
 
+/// The events listed: the agenda, or what a search found.
+pub(super) struct Listing {
+    /// Each day's, by their places among the entries.
+    pub days: Vec<(Date, Vec<usize>)>,
+    pub count: usize,
+    /// How many of the days are still to come: the others are under a heading.
+    pub coming: usize,
+}
+
+/// What a listing goes by: the words, the day it's from, today and the events.
+type ListingKey = (String, Date, Date, Listed);
+
 pub struct Diary {
     /// All there is. What's below it is made from it, by `list`.
     book: Book,
@@ -272,6 +284,10 @@ pub struct Diary {
     entries: Rc<Vec<Entry>>,
     /// Them as the views draw them, and what they were made from.
     events: RefCell<Option<(Listed, Rc<[CalendarEvent]>)>>,
+    /// The same of those that are listed, which a search goes through every event for.
+    listing: RefCell<Option<(ListingKey, Rc<Listing>)>>,
+    /// How many of them are drawn: more as the list is scrolled to its end.
+    listed: Cell<usize>,
     now: DateTime,
     /// Where the keyboard is in the events, and with it what's shown.
     cursor: CalendarCursor,
@@ -477,6 +493,8 @@ impl Diary {
             numbers: HashMap::new(),
             entries: Rc::default(),
             events: RefCell::default(),
+            listing: RefCell::default(),
+            listed: Cell::default(),
             now,
             cursor: CalendarCursor::day(today),
             view: view.unwrap_or(Settings::default().opens_on),
@@ -916,7 +934,7 @@ impl Diary {
             true => self.search.read(cx).text().trim(),
             false => "",
         };
-        self.lists(cx) && !self.agenda_days(words).is_empty()
+        self.lists(cx) && !self.listing(words).days.is_empty()
     }
 
     /// Has the keyboard on the events: the month or the week, or the first
