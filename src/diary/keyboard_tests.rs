@@ -521,6 +521,20 @@ fn a_phones_month_stays_still_between_views(cx: &mut TestAppContext) {
 }
 
 #[skaera::test]
+fn a_new_event_can_be_added_from_a_phones_sheet(cx: &mut TestAppContext) {
+    let (diary, window) = sample(cx, View::Agenda);
+    window.simulate_resize(size(px(360.), px(800.)));
+    window.run_until_parked();
+    press(window, "ctrl-n");
+    window.simulate_input("Dinner");
+    focus(window, "Add");
+    press(window, "enter");
+    assert!(has(&diary, window, |diary| {
+        diary.open.is_none() && diary.shown().any(|entry| entry.title == "Dinner")
+    }));
+}
+
+#[skaera::test]
 fn a_phones_sheets_give_the_keyboard_back(cx: &mut TestAppContext) {
     let (diary, window) = sample(cx, View::Agenda);
     window.simulate_resize(size(px(400.), px(800.)));
