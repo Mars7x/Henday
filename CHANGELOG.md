@@ -2,6 +2,12 @@
 
 What changed in Henday, newest first.
 
+## Unreleased
+
+### Changed
+
+- A new app icon: a white hen in the shape of a 2, on a chestnut calendar page.
+
 ## 2026.12.27
 
 The first release: your iCloud calendars and ones kept on your computer, side by side, on a

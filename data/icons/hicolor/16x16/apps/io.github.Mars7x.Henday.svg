@@ -1,41 +1,32 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
   <title>Henday</title>
-  <!-- The icon where it's smallest: today, and one other day. -->
+  <!-- The icon where it's smallest: a thicker hen, with no eye. -->
   <defs>
-  <linearGradient id="b" gradientUnits="userSpaceOnUse" x1="0" y1="36" x2="0" y2="112">
-  <stop offset="0" stop-color="#c97f56"/>
-  <stop offset="1" stop-color="#99492d"/>
-  </linearGradient>
-  <linearGradient id="k" gradientUnits="userSpaceOnUse" x1="0" y1="-17" x2="0" y2="18">
-  <stop offset="0" stop-color="#ff7a70"/>
-  <stop offset="1" stop-color="#e2323f"/>
-  </linearGradient>
-  <linearGradient id="p" gradientUnits="userSpaceOnUse" x1="0" y1="50" x2="0" y2="112">
-  <stop offset="0" stop-color="#ffffff"/>
-  <stop offset="1" stop-color="#e8e8f0"/>
-  </linearGradient>
-  <linearGradient id="y" gradientUnits="userSpaceOnUse" x1="0" y1="-9" x2="0" y2="13">
-  <stop offset="0" stop-color="#ffd76a"/>
-  <stop offset="1" stop-color="#ffb52e"/>
-  </linearGradient>
+    <linearGradient id="p" gradientUnits="userSpaceOnUse" x1="0" y1="32" x2="0" y2="112">
+      <stop offset="0" stop-color="#d9926a"/>
+      <stop offset="1" stop-color="#99472b"/>
+    </linearGradient>
+    <linearGradient id="c" gradientUnits="userSpaceOnUse" x1="0" y1="4" x2="0" y2="34">
+      <stop offset="0" stop-color="#ff7d72"/>
+      <stop offset="1" stop-color="#e2323f"/>
+    </linearGradient>
+    <linearGradient id="h" gradientUnits="userSpaceOnUse" x1="0" y1="18" x2="0" y2="114">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#f0e5df"/>
+    </linearGradient>
+    <linearGradient id="b" gradientUnits="userSpaceOnUse" x1="0" y1="42" x2="0" y2="60">
+      <stop offset="0" stop-color="#ffd668"/>
+      <stop offset="1" stop-color="#ffb02a"/>
+    </linearGradient>
   </defs>
-  <g transform="translate(64 23) scale(1.15)">
-  <path d="M-27 30C-36 12 -34 -3 -23 -4C-16 -4.500 -12 0 -11 5C-13 -8 -7 -17 0 -17C7 -17 13 -8 11 5C12 0 16 -4.500 23 -4C34 -3 36 12 27 30Z" fill="url(#k)"/>
-  </g>
-  <g transform="translate(0 6)">
-  <path d="M36 36h56a24 24 0 0 1 24 24v28a24 24 0 0 1 -24 24h-56a24 24 0 0 1 -24 -24v-28a24 24 0 0 1 24 -24z" fill="#662a18"/>
-  </g>
-  <path d="M36 36h56a24 24 0 0 1 24 24v28a24 24 0 0 1 -24 24h-56a24 24 0 0 1 -24 -24v-28a24 24 0 0 1 24 -24z" fill="url(#b)"/>
-  <g transform="translate(0 4)">
-  <path d="M35 52h58a15 15 0 0 1 15 15v23a15 15 0 0 1 -15 15h-58a15 15 0 0 1 -15 -15v-23a15 15 0 0 1 15 -15z" fill="#7a3621"/>
-  </g>
-  <path d="M35 52h58a15 15 0 0 1 15 15v23a15 15 0 0 1 -15 15h-58a15 15 0 0 1 -15 -15v-23a15 15 0 0 1 15 -15z" fill="url(#p)"/>
-  <circle cx="38" cy="87" r="9" fill="#b4b4c4"/>
-  <circle cx="89" cy="86" r="11.5" fill="#ea3f49"/>
-  <g transform="translate(64 58) rotate(0) scale(1.5)">
-  <g transform="translate(0 3)">
-  <path d="M-12 -3C-8 -10 8 -10 12 -3C14 1 5 13 0 13C-5 13 -14 1 -12 -3Z" fill="#c47d14"/>
-  </g>
-  <path d="M-12 -3C-8 -10 8 -10 12 -3C14 1 5 13 0 13C-5 13 -14 1 -12 -3Z" fill="url(#y)"/>
+  <rect x="12" y="38" width="104" height="80" rx="25" fill="#5f2616"/>
+  <rect x="12" y="32" width="104" height="80" rx="25" fill="url(#p)"/>
+  <g transform="translate(65 61) scale(.81) translate(-62 -62)">
+    <path d="M57 34L50 19M77 34L85 20M67 32L68 10" fill="none" stroke="#a81a2a" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 3.5)"/>
+    <path d="M57 34L50 19M77 34L85 20M67 32L68 10" fill="none" stroke="url(#c)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M36 44L20 52L36 59Z" fill="#bf7510" stroke="#bf7510" stroke-width="7" stroke-linejoin="round" transform="translate(0 3.8)"/>
+    <path d="M36 44L20 52L36 59Z" fill="url(#b)" stroke="url(#b)" stroke-width="7" stroke-linejoin="round"/>
+    <path d="M43 51C43 36 53 28 66 28C80 28 90 38 90 52C90 72 62 81 44 103L92 103" fill="none" stroke="#cdab97" stroke-width="25" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 5.5)"/>
+    <path d="M43 51C43 36 53 28 66 28C80 28 90 38 90 52C90 72 62 81 44 103L92 103" fill="none" stroke="url(#h)" stroke-width="25" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
 </svg>
