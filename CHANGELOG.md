@@ -2,6 +2,10 @@
 
 What changed in Henday, newest first.
 
+## Unreleased
+
+- A tab's icon rocks only as the highlight runs into it, and as hard as that was going.
+
 ## 2026.12.27
 
 - Dialogs, menus and switches settle with hardly any bounce. So does the highlight that
