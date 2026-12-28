@@ -1063,7 +1063,9 @@ impl Diary {
         let listed = self.view == View::Agenda || found;
         let from = (listed && words.is_empty()).then_some(self.cursor.date);
         let key = (self.view as u8, found, from);
-        let view = motion::crossfade("view-comes", key, style.main, view);
+        // A month is seen from further off than its days.
+        let near = i32::from(self.view != View::Month || found);
+        let view = motion::crossfade("view-comes", key, style.main, view).near(near);
         let sign_in = Self::act(cx, Self::show_sign_in);
         let sign_in = move |_: &skaera::ClickEvent, window: &mut Window, cx: &mut skaera::App| {
             sign_in(window, cx)
