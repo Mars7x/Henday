@@ -15,7 +15,7 @@ use skaera::widgets::motion::{OpeningRows, Phase};
 use skaera::widgets::style::{radius, space, text};
 use skaera::widgets::{
     Adjustment, Button, ButtonSize, Calendar, Dialog, Entry, Popover, ResponseAppearance,
-    SpinButton, Style,
+    SpinButton, Style, TimeWheel,
 };
 use skaera::{
     AnyElement, Bounds, Context, Div, Focusable, FontWeight, SharedString, Stateful, Window, div,
@@ -34,14 +34,16 @@ type Lines = Vec<(&'static str, Div)>;
 /// Room round what scrolls for the keyboard's ring.
 const RING: f32 = 4.;
 
-/// "Tuesday, December 22".
-pub(super) fn day(date: Date) -> String {
-    date.strftime("%A, %B %-d").to_string()
+/// "Tuesday, December 22", and the year unless it's `this` one.
+pub(super) fn day(date: Date, this: i16) -> String {
+    let words = if date.year() == this { "%A, %B %-d" } else { "%A, %B %-d, %Y" };
+    date.strftime(words).to_string()
 }
 
-/// "Tue, Dec 22".
-fn short_day(date: Date) -> String {
-    date.strftime("%a, %b %-d").to_string()
+/// "Tue, Dec 22", and the year unless it's `this` one.
+fn short_day(date: Date, this: i16) -> String {
+    let words = if date.year() == this { "%a, %b %-d" } else { "%a, %b %-d, %Y" };
+    date.strftime(words).to_string()
 }
 
 /// What a line's button opens.
@@ -50,6 +52,8 @@ enum Opens {
     Menu(Choice),
     /// A month, on the day it starts from.
     Month(Picking, Date),
+    /// The wheels for a time.
+    Wheels(Picking),
 }
 
 /// A line of the card, after the icon that says what it's about.
@@ -248,15 +252,15 @@ impl Diary {
     fn when_lines(&self, draft: &Draft, style: &Style, cx: &mut Context<Self>) -> Lines {
         let to = || div().flex_none().text_color(style.muted).child("to");
         let first = {
-            let says = format!("Starts: {}", day(draft.first));
+            let says = format!("Starts: {}", day(draft.first, self.today().year()));
             let month = Opens::Month(Picking::First, draft.first);
-            let words = short_day(draft.first);
+            let words = short_day(draft.first, self.today().year());
             self.value("set-first", words, says, false, month, style, cx)
         };
         let ends = (draft.first != draft.last).then(|| {
-            let says = format!("Ends: {}", day(draft.last));
+            let says = format!("Ends: {}", day(draft.last, self.today().year()));
             let month = Opens::Month(Picking::Last, draft.last);
-            let words = short_day(draft.last);
+            let words = short_day(draft.last, self.today().year());
             self.value("set-end", words, says, false, month, style, cx)
         });
         let clock = || line(Some("clock"), style);
@@ -326,7 +330,7 @@ impl Diary {
             }
         }
         if let Some(until) = draft.until.filter(|_| draft.can_stop()) {
-            let says = format!("Last day it repeats: {}", day(until));
+            let says = format!("Last day it repeats: {}", day(until, self.today().year()));
             let month = Opens::Month(Picking::Until, until);
             // Often in another year.
             let words = until.strftime("%b %-d, %Y").to_string();
@@ -480,6 +484,11 @@ impl Diary {
             Opens::Menu(choice) => diary.choosing.show(choice, from.get()),
             Opens::Month(which, date) => {
                 diary.picked = date;
+                diary.far.close();
+                diary.picking.show(which, from.get());
+            }
+            Opens::Wheels(which) => {
+                diary.wheels.rest();
                 diary.picking.show(which, from.get());
             }
         })
@@ -493,6 +502,17 @@ impl Diary {
         style: &Style,
         cx: &mut Context<Self>,
     ) -> Div {
+        if self.turns_times {
+            let (id, says, which) = match end {
+                false => ("set-from", "Starts at", Picking::From),
+                true => ("set-to", "Ends at", Picking::To),
+            };
+            let field = if end { &draft.to } else { &draft.from };
+            let words = field.read(cx).text().to_owned();
+            let says = format!("{says}: {words}");
+            let opens = Opens::Wheels(which);
+            return div().flex_none().child(self.value(id, words, says, false, opens, style, cx));
+        }
         let field = if end { &draft.to } else { &draft.from };
         // "12:30 pm" is longer than "12:30".
         let width = if self.settings.twelve_hours { 91. } else { 70. };
@@ -558,6 +578,29 @@ impl Diary {
         beside().gap(px(space::XS)).children(days)
     }
 
+    /// The wheels a time is turned to on, in steps of five minutes.
+    fn time_picker(&self, draft: &Draft, end: bool, style: &Style, cx: &mut Context<Self>) -> Popover {
+        let clock = self.settings.clock();
+        let wheels = TimeWheel::new("wheels", draft.time(end, cx).unwrap_or_default(), &self.wheels)
+            .clock(clock)
+            .every(5)
+            .focus_ring(&self.ring)
+            .on_change(cx.listener(move |diary, &time, _, cx| {
+                if let Some(draft) = &mut diary.draft {
+                    draft.set_time(end, time, cx);
+                }
+                cx.notify();
+            }))
+            .build(style, cx);
+        Popover::new("picker-card")
+            .label(if end { "End time" } else { "Start time" })
+            .anchor(self.picking.from)
+            .width(if self.settings.twelve_hours { 260. } else { 200. })
+            .open(self.picking.open)
+            .on_close(Self::act(cx, |diary, _, _| diary.picking.open = false))
+            .child(wheels)
+    }
+
     /// The month a day is picked from.
     pub(super) fn picker(
         &self,
@@ -567,6 +610,9 @@ impl Diary {
     ) -> Option<Popover> {
         let which = self.picking.what?;
         let draft = self.draft.as_ref()?;
+        if let Picking::From | Picking::To = which {
+            return Some(self.time_picker(draft, which == Picking::To, style, cx));
+        }
         let month = Calendar::new("picker", self.picked)
             .week_starts(self.starts())
             .today(self.today())
@@ -574,7 +620,9 @@ impl Diary {
                 Picking::First => Some(draft.first),
                 Picking::Last => Some(draft.last),
                 Picking::Until => draft.until,
+                Picking::From | Picking::To => None,
             })
+            .wheels(&self.far)
             .focus(&self.picker_days)
             .focus_ring(&self.ring)
             .on_cursor(Self::on(cx, |diary, &date| diary.picked = date))
@@ -584,6 +632,7 @@ impl Diary {
                         Picking::First => draft.start_on(date),
                         Picking::Last => draft.last = date,
                         Picking::Until => (draft.until, draft.came) = (Some(date), None),
+                        Picking::From | Picking::To => {}
                     }
                 }
                 diary.picking.open = false;
@@ -595,6 +644,7 @@ impl Diary {
                     Picking::First => "First day",
                     Picking::Last => "Last day",
                     Picking::Until => "Last day it repeats",
+                    Picking::From | Picking::To => "Time",
                 })
                 .anchor(self.picking.from)
                 .width(300.)

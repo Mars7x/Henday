@@ -1195,6 +1195,7 @@ impl Render for Diary {
         let room = Room::of(breakpoints::available_width(window));
         let phone = room == Room::Phone;
         self.phone = phone;
+        self.turns_times = window.types_on_screen();
         self.low = window.viewport_size().height < px(LOW);
         self.reach_on();
         self.check_cursor();

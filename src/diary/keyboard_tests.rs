@@ -3,7 +3,7 @@
 use super::*;
 use henday_core::{Account, AccountId};
 use skaera::widgets::Style;
-use skaera::{Live, Role, TestAppContext, VisualTestContext, size};
+use skaera::{Live, Role, TestAppContext, VisualTestContext, point, size};
 
 type Window<'a> = &'a mut VisualTestContext;
 
@@ -432,6 +432,68 @@ fn calendars_with_one_name_can_each_be_chosen(cx: &mut TestAppContext) {
     assert_eq!(focused(window), "Calendar: Home");
 }
 
+/// Where typing is done on the screen a time is turned to, and takes the end with it.
+#[skaera::test]
+fn a_time_is_turned_to_on_a_phone(cx: &mut TestAppContext) {
+    let (diary, window) = sample(cx, View::Agenda);
+    window.simulate_typing_on_screen();
+    window.simulate_resize(size(px(360.), px(800.)));
+    window.run_until_parked();
+    press(window, "ctrl-n");
+    let times = |window: Window| {
+        diary.read_with(window, |diary, cx| {
+            let draft = diary.draft.as_ref().unwrap();
+            [false, true].map(|end| draft.time(end, cx).unwrap().to_string())
+        })
+    };
+    assert_eq!(times(window), ["17:00:00", "18:00:00"]);
+    focus(window, "Starts at: 17:00");
+    press(window, "enter");
+    let hours = window.debug_bounds("wheels-hour").expect("the wheels");
+    assert!(hours.left() > px(0.) && hours.right() < px(360.));
+    window.simulate_click(hours.center() + point(px(0.), px(36.)), Default::default());
+    window.run_until_parked();
+    assert_eq!(times(window), ["18:00:00", "19:00:00"]);
+    press(window, "escape");
+    assert!(has(&diary, window, |diary| !diary.picking.open && diary.draft.is_some()));
+}
+
+/// A birthday's year is turned to, and its day then picked from its own month.
+#[skaera::test]
+fn a_birthday_is_turned_to(cx: &mut TestAppContext) {
+    let (diary, window) = sample(cx, View::Agenda);
+    window.simulate_resize(size(px(360.), px(800.)));
+    press(window, "ctrl-n");
+    diary.update(window, |diary, cx| {
+        diary.picked = diary.draft.as_ref().unwrap().first;
+        diary.picking.show(super::Picking::First, Default::default());
+        cx.notify();
+    });
+    window.run_until_parked();
+    let tap = |window: Window, id: &'static str, down: f32| {
+        let at = window.debug_bounds(id).unwrap_or_else(|| panic!("no {id}")).center();
+        window.simulate_click(at + point(px(0.), px(down)), Default::default());
+        window.run_until_parked();
+    };
+    let tall = |window: Window| window.debug_bounds("picker-card").unwrap().size;
+    let was = tall(window);
+    tap(window, "picker-title", 0.);
+    assert_eq!(tall(window), was);
+    for _ in 0..36 {
+        tap(window, "picker-year", -36.);
+    }
+    tap(window, "picker-month", -36.);
+    let picked = |window: Window| diary.read_with(window, |diary, _| diary.picked.to_string());
+    assert_eq!(picked(window), "1990-11-21");
+    tap(window, "picker-title", 0.);
+    assert!(window.debug_bounds("picker-year").is_none());
+    let days = diary.read_with(window, |diary, _| diary.picker_days.clone());
+    window.update(|window, _| window.focus(&days));
+    press(window, "enter");
+    let first = diary.read_with(window, |diary, _| diary.draft.as_ref().unwrap().first);
+    assert_eq!(first.to_string(), "1990-11-21");
+}
+
 /// A calendar can be called anything: its name stays in the sheet.
 #[skaera::test]
 fn a_long_calendar_name_fits_a_phone(cx: &mut TestAppContext) {
@@ -451,7 +513,7 @@ fn the_date_picker_has_the_keyboard_to_itself(cx: &mut TestAppContext) {
     let (diary, window) = sample(cx, View::Week);
     press(window, "ctrl-n");
     let first = has(&diary, window, |diary| diary.draft.as_ref().unwrap().first);
-    let starts = format!("Starts: {}", editor::day(first));
+    let starts = format!("Starts: {}", editor::day(first, 2026));
     focus(window, &starts);
     press(window, "enter");
     window.update(|window, cx| {

@@ -47,8 +47,8 @@ use skaera::widgets::motion::Presence;
 use skaera::widgets::navigation::{breakpoints, is_back_key, is_forward_key};
 use skaera::widgets::toast::ToastId;
 use skaera::widgets::{
-    CalendarCursor, CalendarEvent, CalendarOpened, CalendarPlace, MonthView, PagerState, ScrollBar,
-    TextInput, TextInputEvent, Toast, Toasts, WeekView, focus::Ring, input::search,
+    CalendarCursor, CalendarEvent, CalendarOpened, CalendarPlace, CalendarWheels, MonthView, PagerState, ScrollBar,
+    TextInput, TextInputEvent, TimeWheelState, Toast, Toasts, WeekView, focus::Ring, input::search,
 };
 use skaera::{
     App, Bounds, Context, Entity, FocusHandle, Focusable, Hsla, KeyDownEvent, Pixels, ScrollHandle,
@@ -188,12 +188,15 @@ enum Choice {
     Setting(Setting),
 }
 
-/// The day being picked.
+/// The day or time being picked.
 #[derive(Clone, Copy, PartialEq)]
 enum Picking {
     First,
     Last,
     Until,
+    /// The time it starts, and the one it ends.
+    From,
+    To,
 }
 
 /// Something just done, not sent anywhere for as long as there's a toast to
@@ -372,6 +375,12 @@ pub struct Diary {
     first: FocusHandle,
     days: FocusHandle,
     picker_days: FocusHandle,
+    /// Whether a far-off month is being turned to.
+    far: CalendarWheels,
+    /// Where a time's wheels have got to.
+    wheels: TimeWheelState,
+    /// Whether typing is done on the screen, where a time's quicker turned to than typed.
+    turns_times: bool,
     ring: Ring,
 }
 
@@ -546,6 +555,9 @@ impl Diary {
             first: cx.focus_handle().tab_stop(true),
             days: cx.focus_handle(),
             picker_days: cx.focus_handle(),
+            far: CalendarWheels::default(),
+            wheels: TimeWheelState::default(),
+            turns_times: false,
             ring,
         };
         if matches!(diary.kept, Kept::Sample) {

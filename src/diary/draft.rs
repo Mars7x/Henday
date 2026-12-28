@@ -318,6 +318,34 @@ impl Draft {
         self.last = date.saturating_add(long);
     }
 
+    /// The time it starts, or `end`s, if what's typed is one.
+    pub fn time(&self, end: bool, cx: &App) -> Option<Time> {
+        let field = if end { &self.to } else { &self.from };
+        parse_time(field.read(cx).text())
+    }
+
+    /// Moves the time it starts, and with it the end, or the time it `end`s alone.
+    pub fn set_time(&mut self, end: bool, time: Time, cx: &mut App) {
+        let write = |field: &Entity<TextInput>, time, cx: &mut App| {
+            let words = self.clock.words(time);
+            field.update(cx, |field, cx| field.set_text(words, cx));
+        };
+        if end {
+            return write(&self.to, time, cx);
+        }
+        let was = self.time(false, cx).map(|from| self.first.to_datetime(from));
+        let ends = self.time(true, cx).map(|to| self.last.to_datetime(to));
+        write(&self.from, time, cx);
+        if let (Some(was), Some(ends)) = (was, ends)
+            && ends >= was
+        {
+            let long = was.duration_until(ends);
+            let ends = self.first.to_datetime(time).saturating_add(long);
+            write(&self.to, ends.time(), cx);
+            self.last = ends.date();
+        }
+    }
+
     /// Has a repeat by the week be on `day`, or not. If that was the first
     /// one's day, it starts on the next there is.
     pub fn repeat_on(&mut self, day: Weekday, on: bool) {
@@ -475,6 +503,27 @@ mod tests {
         draft.start_on(Date::constant(2026, 12, 30));
         assert_eq!(days(&draft), [Weekday::Wednesday]);
         assert_eq!(rule(&draft), "FREQ=WEEKLY");
+    }
+
+    /// Its end goes with its start, on into the next day, and the other way it doesn't.
+    #[skaera::test]
+    fn an_event_keeps_its_length_as_its_start_moves(cx: &mut TestAppContext) {
+        let mut draft = draft("FREQ=WEEKLY", cx);
+        let time = |hour, minute| Time::constant(hour, minute, 0, 0);
+        let long = |draft: &Draft, cx: &App| match draft.when(cx) {
+            Ok(When::Timed { start, end, .. }) => (start.time(), start.duration_until(end)),
+            _ => panic!("no times"),
+        };
+        cx.update(|cx| {
+            let (_, was) = long(&draft, cx);
+            for hour in [14, 23, 0, 8] {
+                draft.set_time(false, time(hour, 30), cx);
+                assert_eq!(long(&draft, cx), (time(hour, 30), was));
+            }
+            draft.set_time(true, time(20, 0), cx);
+            assert_eq!(draft.time(false, cx), Some(time(8, 30)));
+            assert_eq!(draft.time(true, cx), Some(time(20, 0)));
+        });
     }
 
     #[skaera::test]

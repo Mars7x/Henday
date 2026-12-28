@@ -139,14 +139,15 @@ impl Diary {
         };
         let clock = |at: DateTime| self.settings.clock().words(at.time());
         let (first, last) = entry.days();
+        let year = self.today().year();
         let when = match entry.time {
             EventTime::AllDay { .. } if first == last => "All day".to_owned(),
-            EventTime::AllDay { .. } => format!("Until {}", day(last)),
+            EventTime::AllDay { .. } => format!("Until {}", day(last, year)),
             EventTime::Timed { start, end } if first == last => {
                 format!("{} to {}", clock(start), clock(end))
             }
             EventTime::Timed { start, end } => {
-                format!("{} to {} on {}", clock(start), clock(end), day(end.date()))
+                format!("{} to {} on {}", clock(start), clock(end), day(end.date(), year))
             }
         };
         let head = div()
@@ -178,7 +179,7 @@ impl Diary {
                     })),
             );
         let mut card = vec![head.into_any_element()];
-        let times = div().child(day(first)).child(small(when));
+        let times = div().child(day(first, year)).child(small(when));
         card.push(line(
             "clock",
             times.children(entry.elsewhere(self.settings.clock()).map(small)),
@@ -242,9 +243,10 @@ impl Diary {
         };
         let source = &self.sources[entry.calendar];
         let (first, last) = entry.days();
+        let year = self.today().year();
         let dates = match first == last {
-            true => day(first),
-            false => format!("{} to {}", day(first), day(last)),
+            true => day(first, year),
+            false => format!("{} to {}", day(first, year), day(last, year)),
         };
         let clock = |at: DateTime| self.settings.clock().words(at.time());
         let times = match entry.time {
