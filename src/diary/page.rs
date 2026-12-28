@@ -10,15 +10,13 @@ use skaera::widgets::dialog::content_palette;
 use skaera::widgets::icons::icon;
 use skaera::widgets::menu::Align;
 use skaera::widgets::motion::{self, OpeningRows, reveal_still};
-use skaera::widgets::navigation::{
-    breakpoints, floating_room, page_title,
-};
+use skaera::widgets::navigation::{breakpoints, floating_palette, floating_room, page_title};
 use skaera::widgets::style::{radius, space, text};
 use skaera::widgets::toast::ToastAction;
 use skaera::widgets::{
-    ActionRow, Banner, BannerKind, Button, ButtonRole, ButtonSize, Calendar, CalendarColour,
-    CalendarCursor, CalendarEvent, CalendarSlot, CheckButton, EventTime, HeaderBar, Menu, MenuButton, MenuItem,
-    MonthView, NavigationPage, OverlaySplitView, Pager, Popover, PreferencesGroup, ScrolledWindow,
+    ActionRow, Banner, BannerKind, Button, ButtonPill, ButtonSize, Calendar, CalendarColour,
+    CalendarCursor, CalendarEvent, CalendarSlot, CheckButton, EventTime, HeaderBar, Menu, MenuButton,
+    MenuItem, MonthView, NavigationPage, OverlaySplitView, Pager, Popover, PreferencesGroup, ScrolledWindow,
     SearchBar, SearchEntry, StatusIndicator, StatusPage, Style, ToastOverlay, ViewSwitcher,
     ViewSwitcherBar, ViewSwitcherItem, WeekView, window,
 };
@@ -49,12 +47,11 @@ pub(super) fn bar(colour: CalendarColour, style: &Style) -> Div {
         .bg(colour.colour(style))
 }
 
-/// An icon button, a circle as the window's own buttons are. On a phone it's `filled`: there
-/// no pointer goes over it to show what's a button, and what floats at the foot has a shape
-/// too.
-fn round(button: Button, filled: bool) -> Button {
-    match filled {
-        true => button.pill(),
+/// An icon button, round as the window's own are. On a `phone` it's in a pill, as what
+/// floats at the foot is.
+fn round(button: Button, phone: bool) -> Button {
+    match phone {
+        true => button.in_pill(),
         false => button.pill().flat(),
     }
 }
@@ -171,6 +168,8 @@ impl Diary {
         // Lit while the search is open; another press closes it.
         let act = Self::act(cx, Self::toggle_search);
         let phone = room == Room::Phone;
+        let page = style;
+        let style = &if phone { floating_palette(style) } else { style.clone() };
         let search = round(Button::new("find"), phone)
             .size(ButtonSize::Icon)
             .icon("system-search")
@@ -211,20 +210,19 @@ impl Diary {
                 .on_click(Self::on(cx, |diary, _| diary.show_dialog(Open::Calendars)))
                 .build(style);
             let button = self.ring.control(button, "calendars".into(), radius::PILL, cx);
+            // Over the pill, whose edge would go across it.
             let marked = div()
                 .relative()
-                .child(button)
+                .child(ButtonPill::new("calendars-pill").button(button).build(page))
                 .when(!self.waiting.is_empty(), |button| {
                     let mark = div().size(px(8.)).rounded_full().bg(style.accent);
                     button.child(mark.absolute().top(px(2.)).right(px(2.)))
                 });
-            return header
-                .start_buttons(true)
-                .start(marked)
-                .title(div())
-                .end(search)
-                .when_some(add, HeaderBar::end)
-                .end(self.main_menu(style, window, cx));
+            let does = ButtonPill::new("does-pill")
+                .button(search)
+                .when_some(add, ButtonPill::button)
+                .button(self.main_menu(style, window, cx));
+            return header.start_buttons(true).start(marked).title(div()).end(does.build(page));
         }
         let out = self.flap_out(room);
         let act = Self::act(cx, move |diary, _, _| diary.flap = Some(!out));
@@ -259,9 +257,8 @@ impl Diary {
     fn view_bar(&self, room: Room, style: &Style, cx: &Context<Self>) -> Stateful<Div> {
         let days = room == Room::Phone;
         let shown = VIEWS.iter().position(|view| view.0 == self.view).unwrap_or(0);
-        let items = VIEWS.iter().map(|&(view, name, icon)| {
-            // Two days of a week, on a phone.
-            let name = if days && view == View::Week { "Days" } else { name };
+        let items = VIEWS.iter().map(|&(view, icon)| {
+            let name = view.name(days);
             ViewSwitcherItem::new(format!("view-{name}"), name).icon(icon)
         });
         let choose = cx.listener(|diary, &at: &usize, window, cx| {
@@ -354,8 +351,7 @@ impl Diary {
             .item(about)
             .items(self.can_set().then_some(settings));
         MenuButton::new("main-menu")
-            .pill()
-            .when(self.phone, |button| button.role(ButtonRole::Neutral))
+            .map(|button| if self.phone { button.in_pill() } else { button.pill() })
             .icon("open-menu")
             .label("Menu")
             .menu(menu)
@@ -594,13 +590,13 @@ impl Diary {
             .popover(colour)
             .build(style, window, cx);
         // Over the row's end, a control of its own: there while the pointer or
-        // the keyboard is, and always where there's no pointer.
+        // the keyboard is, and always for a finger.
         let button = self
             .ring
             .existing(&ElementId::Name(format!("colour-{at}").into()));
         let on_it =
             window.focus_visible() && button.is_some_and(|button| button.is_focused(window));
-        let seen = self.phone || open || on_it || self.over_source == Some(at);
+        let seen = self.phone || window.touched() || open || on_it || self.over_source == Some(at);
         div()
             .id(SharedString::from(format!("calendar-{at}")))
             .relative()
@@ -872,7 +868,10 @@ impl Diary {
         }
         let (days, coming) = match words.is_empty() {
             true => {
-                let days = agenda(self.shown(), self.cursor.date, 31);
+                // A month, however long it is: from its first day, none of the next.
+                let from = self.cursor.date;
+                let until = from.saturating_add(jiff::Span::new().months(1));
+                let days = agenda(self.shown(), from, (until - from).get_days());
                 let count = days.len();
                 (days, count)
             }

@@ -81,11 +81,23 @@ pub enum View {
 /// The highest a window is that has little room for more than its page.
 const LOW: f32 = 480.;
 
-const VIEWS: [(View, &str, &str); 3] = [
-    (View::Month, "Month", "view-month"),
-    (View::Week, "Week", "view-week"),
-    (View::Agenda, "Agenda", "view-agenda"),
+const VIEWS: [(View, &str); 3] = [
+    (View::Month, "view-month"),
+    (View::Week, "view-week"),
+    (View::Agenda, "view-agenda"),
 ];
+
+impl View {
+    fn name(self, phone: bool) -> &'static str {
+        match self {
+            View::Month => "Month",
+            // Two days of it.
+            View::Week if phone => "Days",
+            View::Week => "Week",
+            View::Agenda => "Agenda",
+        }
+    }
+}
 
 /// Where the calendars and events come from.
 pub enum From {

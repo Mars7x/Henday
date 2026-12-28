@@ -879,3 +879,57 @@ fn a_wheel_in_a_sheet_is_turned_by_a_finger(cx: &mut TestAppContext) {
     assert_ne!(from, 17);
     assert!(has(&diary, window, |diary| diary.draft.is_some()));
 }
+
+/// A day in another year is said with it, and there's still room for what's beside it.
+#[skaera::test]
+fn a_day_in_another_year_leaves_room_for_whats_beside_it(cx: &mut TestAppContext) {
+    for wide in [360., 1100.] {
+        let (diary, window) = sample(cx, View::Month);
+        window.simulate_typing_on_screen();
+        window.simulate_resize(size(px(wide), px(1000.)));
+        window.run_until_parked();
+        press(window, "ctrl-n");
+        let place = |window: Window, id| window.debug_bounds(id).expect(id);
+        // As tall as what's in it: with something too wide in it, a sheet was taller.
+        let foot = place(window, "set-zone").bottom();
+        let write = |window: Window, change: fn(&mut Draft)| {
+            diary.update(window, |diary, cx| {
+                change(diary.draft.as_mut().unwrap());
+                cx.notify();
+            });
+            window.run_until_parked();
+        };
+        let fits = |window: Window, id| {
+            let from = place(window, "set-first").left();
+            let end = place(window, id).right();
+            assert!(end - from <= px(292.), "{wide} {id}: {from:?} to {end:?}");
+        };
+        write(window, |draft| draft.start_on(Date::constant(2027, 1, 20)));
+        fits(window, "set-to");
+        if wide < 500. {
+            assert_eq!(place(window, "set-zone").bottom(), foot);
+        }
+        write(window, |draft| {
+            (draft.all_day, draft.last) = (true, Date::constant(2027, 1, 27));
+        });
+        fits(window, "set-end");
+        assert!(place(window, "set-end").top() > place(window, "set-first").bottom());
+    }
+}
+
+/// A shorter month's agenda has none of the next one's days under its name.
+#[skaera::test]
+fn an_agenda_from_the_first_ends_with_the_month(cx: &mut TestAppContext) {
+    let (diary, window) = sample(cx, View::Agenda);
+    let days = |window: Window, month: i8| {
+        diary.update(window, |diary, _| {
+            diary.cursor = CalendarCursor::day(Date::constant(2026, month, 1));
+            let listing = diary.listing("");
+            listing.days.iter().map(|(day, _)| *day).collect::<Vec<_>>()
+        })
+    };
+    assert!(days(window, 11).iter().all(|day| day.month() == 11));
+    let december = days(window, 12);
+    assert!(december.contains(&Date::constant(2026, 12, 31)));
+    assert!(december.iter().all(|day| day.month() == 12));
+}

@@ -310,23 +310,31 @@ impl Diary {
             let words = short_day(draft.last, self.today().year());
             self.value("set-end", words, says, false, month, style, cx)
         });
+        // A year with a day takes the room of what would be beside it.
+        let this = self.today().year();
+        let long = text::scale() > 1.1 || [draft.first, draft.last].iter().any(|day| day.year() != this);
         let clock = || line(Some("clock"), style);
+        let under = |mark| led(mark, style);
+        let to_under = || under(Some("to".into_any_element()));
         let mut lines = if draft.all_day {
             let days = beside().child(first);
-            vec![("when", clock().child(match ends {
-                Some(last) => days.child(to()).child(last),
-                None => days,
-            }))]
+            match ends {
+                Some(last) if long => {
+                    let last = to_under().child(beside().child(last));
+                    vec![("when", clock().child(days)), ("ends", last)]
+                }
+                Some(last) => vec![("when", clock().child(days.child(to()).child(last)))],
+                None => vec![("when", clock().child(days))],
+            }
         } else {
             let from = self.time_field("edit-from", draft, false, style, cx);
             let until = self.time_field("edit-to", draft, true, style, cx);
-            let under = |mark| led(mark, style);
             match ends {
                 Some(last) => vec![
                     ("when", clock().child(beside().child(first).child(from))),
-                    ("ends", under(Some("to".into_any_element())).child(beside().child(last).child(until))),
+                    ("ends", to_under().child(beside().child(last).child(until))),
                 ],
-                None if self.settings.twelve_hours || text::scale() > 1.1 => vec![
+                None if self.settings.twelve_hours || long => vec![
                     ("when", clock().child(beside().child(first))),
                     ("ends", under(None).child(beside().child(from).child(to()).child(until))),
                 ],
@@ -485,6 +493,7 @@ impl Diary {
             .px(px(space::M))
             .h(px(DAY * text::scale().max(1.)))
             .text_size(text::SECONDARY.px())
+            .debug_selector(move || id.into())
             .when(!on, |button| {
                 button
                     .border_1()
