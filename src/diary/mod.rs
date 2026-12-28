@@ -884,9 +884,10 @@ impl Diary {
         self.view == View::Agenda || self.found(cx)
     }
 
-    /// Whether what a search found is shown, in place of the view.
+    /// Whether what a search found is shown, in place of the view. A phone lists what's
+    /// coming until there's something to find: its keyboard leaves no room for a month.
     fn found(&self, cx: &App) -> bool {
-        self.searching && !self.search.read(cx).text().trim().is_empty()
+        self.searching && (self.phone || !self.search.read(cx).text().trim().is_empty())
     }
 
     /// Whether they are, and there are any.

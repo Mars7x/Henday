@@ -333,7 +333,8 @@ impl Diary {
             .on_activate(Self::act(cx, |diary, _, _| diary.show_dialog(Open::About)));
         let menu = Menu::new()
             .items(import)
-            .item(shortcuts)
+            // Only where there are keys to press.
+            .items((!window.types_on_screen()).then_some(shortcuts))
             .item(about)
             .items(self.can_set().then_some(settings));
         MenuButton::new("main-menu")
@@ -1046,7 +1047,7 @@ impl Diary {
                     .id("search-section")
                     .flex_none()
                     .child(bar)
-                    .children(found.then(|| self.found_words(&words)))
+                    .children((found && !words.is_empty()).then(|| self.found_words(&words)))
                     .focus_section(),
             )
             .child(
