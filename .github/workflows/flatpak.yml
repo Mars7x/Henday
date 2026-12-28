@@ -69,17 +69,28 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Say what's new, from the changelog
-        run: python3 scripts/release-notes.py "$GITHUB_REF_NAME" > notes.md
+        with:
+          # The tags too: the page links to what changed since the last one.
+          fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
           pattern: henday-*
+          path: downloads
           merge-multiple: true
+      # Skaera's script lays the page out, the same for every app. It's the one
+      # of the Skaera this is built with, or the newest if that has none yet.
+      - name: Write the release's page
+        id: page
+        run: |
+          skaera=$(sed -n 's/^skaera = .*Mars7x\/Skaera".*tag = "\([^"]*\)".*/\1/p' Cargo.toml | head -1)
+          from=https://raw.githubusercontent.com/Mars7x/Skaera
+          curl -fsSL "$from/$skaera/scripts/release-notes.py" -o "$RUNNER_TEMP/release-notes.py" ||
+            curl -fsSL "$from/main/scripts/release-notes.py" -o "$RUNNER_TEMP/release-notes.py"
+          python3 "$RUNNER_TEMP/release-notes.py" "$GITHUB_REF_NAME" downloads > "$RUNNER_TEMP/page.md"
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
       - uses: softprops/action-gh-release@v2
         with:
-          name: Henday ${{ github.ref_name }}
-          files: |
-            henday-x86_64.flatpak
-            henday-aarch64.flatpak
+          name: Henday ${{ steps.page.outputs.version }}
+          files: downloads/*.flatpak
           fail_on_unmatched_files: true
-          body_path: notes.md
+          body_path: ${{ runner.temp }}/page.md
