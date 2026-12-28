@@ -778,7 +778,7 @@ impl Diary {
             let (title, line) = match words.is_empty() {
                 true => (
                     "Nothing coming up",
-                    "Your calendars have no events in the month from here.",
+                    "Your calendars have no events in the month after this day.",
                 ),
                 false => (
                     "Nothing found",
