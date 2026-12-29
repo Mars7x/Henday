@@ -59,10 +59,11 @@ impl Diary {
         });
         cx.spawn_in(window, async move |diary, cx| {
             let chosen = chosen.await;
-            let _ = diary.update_in(cx, |diary, window, cx| match chosen {
+            let _ = diary.update_in(cx, |diary, _, cx| match chosen {
                 Ok(Ok(Some(paths))) => {
                     if let Some(path) = paths.into_iter().next() {
-                        diary.open_file(path, window, cx);
+                        diary.files.push_back(path);
+                        cx.notify();
                     }
                 }
                 Ok(Err(error)) => {
@@ -75,9 +76,15 @@ impl Diary {
         .detach();
     }
 
-    /// Opens the file the app was started with, if it was.
+    /// A second launch must not interrupt another preview or an edit.
     pub(super) fn open_waiting_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(path) = self.file.take() {
+        if self.can_set()
+            && self.open.is_none()
+            && !self.card.open
+            && !self.reading_file
+            && let Some(path) = self.files.pop_front()
+        {
+            self.reading_file = true;
             self.open_file(path, window, cx);
         }
     }
@@ -85,10 +92,17 @@ impl Diary {
     fn open_file(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let name = path.file_name().unwrap_or(path.as_os_str());
         let name = name.to_string_lossy().into_owned();
-        let read = cx.background_executor().spawn(async move { read(&path) });
+        let source = path.clone();
+        let read = cx.background_executor().spawn(async move { read(&source) });
         cx.spawn_in(window, async move |diary, cx| {
             let events = read.await;
             let _ = diary.update_in(cx, |diary, _, cx| {
+                diary.reading_file = false;
+                if diary.open.is_some() || diary.card.open {
+                    diary.files.push_front(path);
+                    cx.notify();
+                    return;
+                }
                 let into = diary
                     .new_in()
                     .ok_or("There’s no calendar here to put it in");

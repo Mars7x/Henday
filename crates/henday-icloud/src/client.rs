@@ -52,6 +52,19 @@ pub enum Error {
     Unexpected(String),
 }
 
+/// One more attempt for an interrupted request. A refusal that needs
+/// the reader's attention (for example, no permission) is final.
+fn calendar_request<T>(mut request: impl FnMut(bool) -> Result<T, Error>) -> Result<T, Error> {
+    match request(false) {
+        Err(Error::Offline(_) | Error::Refused(408 | 500 | 502 | 503 | 504)) => {
+            #[cfg(not(test))]
+            std::thread::sleep(Duration::from_secs(1));
+            request(true)
+        }
+        answer => answer,
+    }
+}
+
 /// A password: out of logs, and wiped once it's done with.
 #[derive(Clone)]
 pub struct Password(Zeroizing<String>);
@@ -296,35 +309,44 @@ impl Client {
     /// iCloud says it takes `MKCOL`, not that it makes a calendar as asked, so
     /// what's there afterwards is looked at.
     pub fn add_calendar(&self, name: &str, colour: u32) -> Result<String, Error> {
-        let home = self.home()?;
-        let path = format!(
-            "{}/{}/",
-            home.path().trim_end_matches('/'),
-            EventId::new().0
-        );
-        let colour = format!("#{colour:06X}FF");
-        let make = CreateCalendar::new(&path)
-            .with_display_name(name)
-            .with_colour(&colour)
-            .with_components(&[CalendarComponent::VEvent]);
-        self.ask(&home, &make)?;
-        let there = self.calendars()?;
-        let made = there.iter().find(|one| one.path() == path);
-        let made = made.ok_or_else(|| Error::Unexpected("it made no calendar".into()))?;
-        if made.name != name {
-            self.rename_calendar(&path, name)?;
-        }
-        Ok(path)
+        let id = EventId::new();
+        calendar_request(|retry| {
+            let home = self.home()?;
+            let path = format!("{}/{}/", home.path().trim_end_matches('/'), id.0);
+            // A lost reply can mean the calendar already exists. Look for
+            // the original path before asking to make it a second time.
+            let existing = retry && self.calendars()?.iter().any(|one| one.path() == path);
+            if !existing {
+                let colour = format!("#{colour:06X}FF");
+                let make = CreateCalendar::new(&path)
+                    .with_display_name(name)
+                    .with_colour(&colour)
+                    .with_components(&[CalendarComponent::VEvent]);
+                self.ask(&home, &make)?;
+            }
+            let there = self.calendars()?;
+            let made = there.iter().find(|one| one.path() == path);
+            let made = made.ok_or_else(|| Error::Unexpected("it made no calendar".into()))?;
+            if made.name != name {
+                let set = SetProperty::new(&path, &names::DISPLAY_NAME, Some(name));
+                self.ask(&home, &set)?;
+            }
+            Ok(path)
+        })
     }
 
     pub fn rename_calendar(&self, path: &str, name: &str) -> Result<(), Error> {
         let set = SetProperty::new(path, &names::DISPLAY_NAME, Some(name));
-        self.ask(&self.home()?, &set).map(|_| ())
+        calendar_request(|_| self.ask(&self.home()?, &set).map(|_| ()))
     }
 
     /// Deletes a calendar and all that's in it, for good. One that's gone
     /// already is no trouble.
     pub fn delete_calendar(&self, path: &str) -> Result<(), Error> {
+        calendar_request(|_| self.delete_once(path))
+    }
+
+    fn delete_once(&self, path: &str) -> Result<(), Error> {
         let home = self.home()?;
         // Never more than one calendar, whatever the path has come to be.
         let inside = path.strip_prefix(home.path().trim_end_matches('/'));
@@ -544,6 +566,29 @@ fn colour_of(text: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn calendar_retries_are_bounded_and_only_for_transient_errors() {
+        let mut attempts = Vec::new();
+        let result = calendar_request(|retry| {
+            attempts.push(retry);
+            if retry {
+                Ok(1)
+            } else {
+                Err(Error::Refused(503))
+            }
+        });
+        assert_eq!(result.unwrap(), 1);
+        assert_eq!(attempts, [false, true]);
+        for (status, expected) in [(403, 1), (404, 1), (504, 2)] {
+            let mut calls = 0;
+            let _: Result<(), _> = calendar_request(|_| {
+                calls += 1;
+                Err(Error::Refused(status))
+            });
+            assert_eq!(calls, expected);
+        }
+    }
 
     #[test]
     fn the_password_goes_only_to_icloud_and_never_in_the_open() {

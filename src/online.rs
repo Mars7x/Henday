@@ -35,8 +35,7 @@ pub enum Ask {
     Send(Vec<Unsent>),
     /// Syncs without waiting for its time.
     Sync,
-    /// Changes an account's calendars themselves, at once or not at all: that
-    /// isn't kept to be tried again.
+    /// Calendar changes are retried for a brief interruption, never queued across restarts.
     Calendar(AccountId, Wish),
 }
 

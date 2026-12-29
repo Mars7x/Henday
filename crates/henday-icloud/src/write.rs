@@ -4,6 +4,7 @@
 
 use crate::read::{read, which};
 use crate::zone;
+use calcard::{common::IanaParse, icalendar::ICalendarDuration};
 use henday_core::{Alert, Details, Event, Exception, Repeat, When};
 use jiff::civil::{Date, DateTime, Time};
 use jiff::tz::TimeZone;
@@ -234,7 +235,7 @@ impl Part {
         }
         // An alert's counted from elsewhere for a whole day.
         if new(|was, now| was.alert == now.alert && all_day(&was.when) == all_day(&now.when)) {
-            self.alert(now.alert, all_day(&now.when));
+            self.alert(was, now);
         }
     }
 
@@ -252,34 +253,60 @@ impl Part {
         self.set(format!("DTEND{}", time(end, when)));
     }
 
-    /// Has it alert once, or not at all, before it starts. An alert at a
-    /// time of its own stays: it isn't shown here to be changed.
-    fn alert(&mut self, alert: Option<Alert>, all_day: bool) {
-        self.holds.retain(|held| {
-            let Held::Part(part) = held else {
-                return true;
-            };
-            let action = part.line("ACTION").map(|line| value(line).to_uppercase());
-            let ours =
-                part.name == "VALARM" && matches!(action.as_deref(), Some("DISPLAY" | "AUDIO"));
-            let before = part.line("TRIGGER").is_some_and(|line| {
-                let from = value(line);
-                let none = !from.contains(|c: char| ('1'..='9').contains(&c));
-                from.contains('P') && (all_day || from.starts_with('-') || none)
-            });
-            !(ours && before)
+    /// Use the same rule as the reader: the shortest lead time, measured
+    /// from the old start. An absolute alarm isn't one the editor shows.
+    fn alarms(&self, day: bool) -> impl Iterator<Item = (usize, u32)> {
+        self.holds
+            .iter()
+            .enumerate()
+            .filter_map(move |(index, held)| {
+                let Held::Part(part) = held else { return None };
+                if part.name != "VALARM" {
+                    return None;
+                }
+                let action = value(part.line("ACTION")?);
+                if !action.eq_ignore_ascii_case("DISPLAY") && !action.eq_ignore_ascii_case("AUDIO")
+                {
+                    return None;
+                }
+                let from = ICalendarDuration::parse(value(part.line("TRIGGER")?).as_bytes())?;
+                let before = -from.as_seconds() / 60 + if day { MORNING } else { 0 };
+                Some((index, u32::try_from(before).ok()?))
+            })
+    }
+
+    /// Edit only the alarm the reader saw, preserving the others verbatim.
+    fn alert(&mut self, was: Option<&Details>, now: &Details) {
+        let at = was.and_then(|old| {
+            let shown = old.alert?;
+            self.alarms(all_day(&old.when))
+                .find(|(_, minutes)| *minutes == shown.minutes_before)
+                .map(|(index, _)| index)
         });
-        let Some(alert) = alert else {
+        let Some(alert) = now.alert else {
+            if let Some(at) = at {
+                self.holds.remove(at);
+            }
             return;
         };
-        let from = if all_day { MORNING } else { 0 } - i64::from(alert.minutes_before);
+        let from = if all_day(&now.when) { MORNING } else { 0 } - i64::from(alert.minutes_before);
         let sign = if from < 0 { "-" } else { "" };
-        let alarm = [
-            "ACTION:DISPLAY",
-            "DESCRIPTION:Reminder",
-            &format!("TRIGGER:{sign}PT{}M", from.abs()),
-        ];
-        self.holds.push(Held::Part(Part::new("VALARM", &alarm)));
+        let trigger = format!("TRIGGER:{sign}PT{}M", from.abs());
+        if let Some(at) = at
+            && let Held::Part(part) = &mut self.holds[at]
+        {
+            part.set(trigger);
+        } else {
+            let alarm = ["ACTION:DISPLAY", "DESCRIPTION:Reminder", &trigger];
+            self.holds.push(Held::Part(Part::new("VALARM", &alarm)));
+        }
+    }
+
+    /// Removing or moving the closest alarm can reveal another one.
+    fn expected_alert(&self, details: &mut Details) {
+        if let Some(minutes_before) = self.alarms(all_day(&details.when)).map(|(_, m)| m).min() {
+            details.alert = Some(Alert { minutes_before });
+        }
     }
 
     /// Has it repeat, and leave out those `event` does.
@@ -313,7 +340,10 @@ impl Part {
         self.set(format!("LAST-MODIFIED:{at}"));
         let count = self.line("SEQUENCE").map(|line| value(line).trim());
         let count = count.and_then(|count| count.parse::<u32>().ok());
-        self.set(format!("SEQUENCE:{}", count.map_or(0, |count| count.saturating_add(1))));
+        self.set(format!(
+            "SEQUENCE:{}",
+            count.map_or(0, |count| count.saturating_add(1))
+        ));
     }
 }
 
@@ -477,12 +507,19 @@ fn finish(
     }
     let mut whole = whole.ok_or(Unwritable)?;
     let mut written = Vec::new();
+    let mut expected = now.clone();
     whole.details(was.map(|was| &was.details), &now.details);
     whole.repeat(was, now);
+    whole.expected_alert(&mut expected.details);
     let moved = was.is_none_or(|was| zone_of(&was.details.when) != zone_of(&now.details.when))
         || was.is_some_and(|was| all_day(&was.details.when) != all_day(&now.details.when));
-    for one in &now.exceptions {
-        written.extend(exception(one, &whole, &mut ones, was, now, moved, at));
+    for (one, check) in now.exceptions.iter().zip(&mut expected.exceptions) {
+        if let Some(part) = exception(one, &whole, &mut ones, was, now, moved, at) {
+            if let Some(details) = &mut check.instead {
+                part.expected_alert(details);
+            }
+            written.push(part);
+        }
     }
     whole.stamp(at);
     written.insert(0, whole);
@@ -513,7 +550,7 @@ fn finish(
     let text = file.text();
     // Never send what wouldn't come back as it's meant.
     match read(&text, &now.id.0, &now.calendar).as_deref() {
-        Ok([back]) if says(back) == says(now) => Ok(text),
+        Ok([back]) if says(back) == says(&expected) => Ok(text),
         _ => Err(Unwritable),
     }
 }
@@ -690,6 +727,28 @@ END:VCALENDAR
             }
         }
         (gone, came)
+    }
+
+    #[test]
+    fn editing_the_closest_alarm_leaves_the_others_alone() {
+        let extra = "BEGIN:VALARM\nACTION:AUDIO\nTRIGGER:-PT1H\nEND:VALARM\n";
+        let text = MEETING.replacen("BEGIN:VALARM", &format!("{extra}BEGIN:VALARM"), 1);
+        let was = event(&text);
+        assert_eq!(was.details.alert.unwrap().minutes_before, 15);
+        for minutes in [None, Some(30), Some(90)] {
+            let mut now = was.clone();
+            now.details.alert = minutes.map(|minutes_before| Alert { minutes_before });
+            let after = change(&text, &was, &now, NOW.parse().unwrap()).unwrap();
+            assert!(after.replace("\r\n", "\n").contains(extra));
+            assert!(!after.contains("TRIGGER:-PT15M"));
+            if let Some(minutes) = minutes {
+                assert!(after.contains(&format!("TRIGGER:-PT{minutes}M")));
+            }
+            assert_eq!(
+                event(&after).details.alert.unwrap().minutes_before,
+                minutes.unwrap_or(60).min(60)
+            );
+        }
     }
 
     #[test]

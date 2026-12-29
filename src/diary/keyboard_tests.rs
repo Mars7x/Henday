@@ -390,6 +390,36 @@ fn a_day_opened_from_the_month_goes_back_to_it(cx: &mut TestAppContext) {
 }
 
 #[skaera::test]
+fn closing_waits_for_the_last_save_and_stays_open_if_it_fails(cx: &mut TestAppContext) {
+    let (diary, _tell, _say, window) = kept(cx, sample::book(), Settings::default());
+    let (send, tasks) = std::sync::mpsc::channel();
+    window.update(|_, cx| diary.update(cx, |diary, _| diary.tasks = Some(send)));
+    let answer = |ok| {
+        let Task::Check(reply) = tasks.try_recv().unwrap() else {
+            panic!("the window asks whether changes are saved");
+        };
+        reply.try_send(ok).unwrap();
+    };
+    press(window, "ctrl-w");
+    assert_eq!(window.windows().len(), 1);
+    answer(false);
+    window.run_until_parked();
+    assert!(has(&diary, window, |diary| matches!(diary.kept, Kept::Unsaved)));
+    press(window, "ctrl-q");
+    window.update(|_, cx| {
+        let diary = diary.read(cx);
+        diary.send(Task::Calendars(diary.book.calendars.clone()));
+    });
+    answer(true);
+    window.run_until_parked();
+    assert_eq!(window.windows().len(), 1);
+    assert!(matches!(tasks.try_recv(), Ok(Task::Calendars(_))));
+    answer(true);
+    window.run_until_parked();
+    assert!(window.windows().is_empty());
+}
+
+#[skaera::test]
 fn what_goes_wrong_is_announced(cx: &mut TestAppContext) {
     let account = Account {
         id: AccountId("one".into()),
@@ -956,4 +986,59 @@ fn an_agenda_from_the_first_ends_with_the_month(cx: &mut TestAppContext) {
     let december = days(window, 12);
     assert!(december.contains(&Date::constant(2026, 12, 31)));
     assert!(december.iter().all(|day| day.month() == 12));
+}
+
+/// The small month must keep turning while the week beside it moves.
+#[skaera::test]
+fn sidebar_turns_into_january_without_pointer_motion(cx: &mut TestAppContext) {
+    cx.disable_accessibility();
+    let (diary, window) = sample(cx, View::Week);
+    diary.update(window, |diary, cx| {
+        diary.go_to(Date::constant(2026, 12, 29));
+        cx.notify();
+    });
+    window.run_until_parked();
+    // A Tuesday outside the main week belongs only to the sidebar.
+    let tuesday = window.debug_bounds("day-2026-12-08").unwrap();
+    skaera::clock::freeze_clock(Some(skaera::clock::now()));
+    window.update(|_, cx| cx.set_animations_enabled(true));
+    diary.update(window, |diary, cx| {
+        diary.go_to(Date::constant(2027, 1, 5));
+        cx.notify();
+    });
+    window.run_until_parked();
+    for _ in 0..60 {
+        skaera::clock::advance(std::time::Duration::from_millis(16));
+        window.update(|window, cx| {
+            window.run_next_frame(cx);
+            window.set_moving();
+            cx.notify(diary.entity_id());
+        });
+        window.run_until_parked();
+    }
+    skaera::clock::freeze_clock(None);
+    // A replayed sidebar has no hitboxes. Check the painted selection
+    // against the same cell in December. Its circle sits at the top.
+    window.update(|window, _| {
+        let scale = window.scale_factor();
+        let marks: Vec<_> = window
+            .rendered_scene()
+            .fills()
+            .filter_map(|(bounds, _)| {
+                let width = bounds.size.width.0 / scale;
+                let height = bounds.size.height.0 / scale;
+                let x = bounds.left().0 / scale + width / 2.;
+                let y = bounds.top().0 / scale + height / 2.;
+                ((width - 28.).abs() < 1. && (height - 28.).abs() < 1. && x < 300.)
+                    .then_some((x, y))
+            })
+            .collect();
+        assert!(
+            marks
+                .iter()
+                .any(|&(x, y)| (x - f32::from(tuesday.center().x)).abs() < 1.
+                    && (y - f32::from(tuesday.top()) - 14.).abs() < 2.),
+            "{marks:?} vs {tuesday:?}"
+        );
+    });
 }

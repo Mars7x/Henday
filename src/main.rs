@@ -106,7 +106,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         false => {
             let folder = dirs::data_dir().ok_or("There’s no home folder to keep it in")?;
             let (send, news) = async_channel::unbounded();
-            let keeper = Keeper::start(folder.join("henday/calendar.db"), send)?;
+            let calendar = folder.join("henday/calendar.db");
+            #[cfg(target_os = "linux")]
+            if let Some(path) = &file
+                && keep::forward(&calendar, path)
+            {
+                return Ok(());
+            }
+            let keeper = Keeper::start(calendar, send)?;
             let tasks = keeper.tasks();
             let (send, heard) = async_channel::unbounded();
             let asks = online::start(secrets::Keyring, icloud, send)?;

@@ -146,6 +146,13 @@ addresses under `icloud.com`.
 
 If a save fails, the change is held and tried again every five seconds, and the
 sidebar says so. A database that can't be read is left untouched.
+Closing the window queues a check after the last edit. If a sync or another
+edit arrived in the meantime, the window waits for that write as well.
+
+On Linux the database lock holder listens on a Unix datagram socket next to
+the database. Another launch can pass it a calendar file's absolute path.
+The window queues import previews behind any open editor or other preview.
+If a socket can't be used, the database lock still prevents a second writer.
 
 ## Dependencies
 
@@ -164,7 +171,8 @@ written in C and built in.
 - Apple documents reading and writing events, but not managing calendars or
   answering invitations. Those follow the standards (RFC 4918 and RFC 6638), and
   have been tried only against the made-up server.
-- Adding, renaming or deleting an iCloud calendar happens at once or fails. It
-  isn't kept to try later.
+- Calendar changes retry once after a connection failure or temporary server error.
+  Creating a calendar reuses the same path and checks for a lost reply first.
+  These requests aren't queued across restarts.
 - The Flatpak is built without `rofiles-fuse`, which fails on Ubuntu. It only
   protects the builder's cache.

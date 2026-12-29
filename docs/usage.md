@@ -113,6 +113,9 @@ many are waiting. Open one and choose Accept, Maybe or Decline.
 
 ## Calendar files
 
+On Linux you can open a calendar file from another app while Henday is running.
+Henday waits until you finish editing before showing the import preview.
+
 - To import an `.ics` file, open the main menu and choose Import a file. Henday
   shows what's in it, and you choose the calendar it goes in.
 - To export a calendar, press the button beside it in the sidebar, then Export.
@@ -194,13 +197,11 @@ Swipe a sheet down to close it.
 - You can answer an invitation, but not invite people or change an event that
   has guests. You can't answer for one event of a series.
 - Reminders and attachments in iCloud aren't shown.
-- Only an event's first alert is shown. Changing it removes the others.
+- Only the alert closest to the event is shown. Editing it keeps any others in iCloud.
 - You can't make a repeat that ends after a number of times, though one made
   elsewhere is shown.
 - Some unusual repeats can be seen but not changed.
-- Close Henday before opening a calendar file from another app. Only one
-  window at a time can edit the calendar.
-- If a change can't be saved, Henday says so and keeps trying. Closing it before
-  then loses the change.
+- If a change can't be saved, Henday stays open and keeps trying. Forcing it to
+  quit before the save succeeds can lose the change.
 - Adding, renaming and deleting iCloud calendars, and answering invitations,
   haven't been tried with a real Apple account.

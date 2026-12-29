@@ -291,6 +291,8 @@ pub struct Diary {
     book: Book,
     kept: Kept,
     tasks: Option<Sender<Task>>,
+    writes: Cell<u64>,
+    closing: bool,
     asks: Option<Sender<Ask>>,
     online: accounts::Online,
     settings: Settings,
@@ -371,7 +373,8 @@ pub struct Diary {
     making: Option<accounts::Making>,
     /// A file to open once there's somewhere to put what's in it, and one
     /// that's open.
-    file: Option<PathBuf>,
+    files: std::collections::VecDeque<PathBuf>,
+    reading_file: bool,
     importing: Option<files::Importing>,
     /// Those times an event the reader's been asked to and not answered next
     /// happens, by when.
@@ -479,6 +482,11 @@ impl Diary {
             }
         })
         .detach();
+        let close = Self::act(cx, Self::request_close);
+        window.on_window_should_close(cx, move |window, cx| {
+            close(window, cx);
+            false
+        });
         // However it's closed: by its keys, or with its window.
         cx.on_release(|diary, cx| diary.keep_draft(cx)).detach();
         cx.on_app_quit(|diary, cx| {
@@ -524,6 +532,8 @@ impl Diary {
             book: Book::default(),
             kept,
             tasks,
+            writes: Cell::new(0),
+            closing: false,
             asks,
             online: accounts::Online::default(),
             settings: Settings::default(),
@@ -570,7 +580,8 @@ impl Diary {
             naming,
             deleting: None,
             making: None,
-            file,
+            files: file.into_iter().collect(),
+            reading_file: false,
             importing: None,
             waiting: Vec::new(),
             colouring: None,
@@ -637,6 +648,11 @@ impl Diary {
                             diary.offer_unfinished(window, cx);
                             diary.open_waiting_file(window, cx);
                         }
+                        #[cfg(target_os = "linux")]
+                        News::Open(file) => {
+                            diary.files.push_back(file);
+                            window.activate_window();
+                        }
                         News::Saved(true) => diary.kept = Kept::Saved,
                         News::Saved(false) => diary.kept = Kept::Unsaved,
                         News::Failed(error) => diary.kept = Kept::Failed(error),
@@ -678,7 +694,8 @@ impl Diary {
                     #[cfg(target_os = "linux")]
                     {
                         // Not all that were missed while asleep, at once.
-                        let since = since.max(now.saturating_sub(jiff::Span::new().minutes(MISSED)));
+                        let since =
+                            since.max(now.saturating_sub(jiff::Span::new().minutes(MISSED)));
                         let due = diary.due(&diary.entries, since, now);
                         if !due.is_empty() && !moved {
                             cx.background_executor()
@@ -805,9 +822,48 @@ impl Diary {
         }
     }
 
+    /// A previous "saved" may predate the very last edit. Ask the writer
+    /// behind that edit and keep the window responsive while it answers.
+    fn request_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !matches!(self.kept, Kept::Saved | Kept::Unsaved) {
+            window.remove_window();
+            return;
+        }
+        if self.closing {
+            return;
+        }
+        self.closing = true;
+        self.keep_draft(cx);
+        let (send, reply) = async_channel::bounded(1);
+        self.send(Task::Check(send));
+        let writes = self.writes.get();
+        cx.spawn_in(window, async move |diary, cx| {
+            let saved = reply.recv().await == Ok(true);
+            let _ = diary.update_in(cx, |diary, window, cx| {
+                diary.closing = false;
+                diary.keep_draft(cx);
+                if !saved {
+                    diary.kept = Kept::Unsaved;
+                    let toast = Toast::new("Couldn’t save your changes")
+                        .detail("Leave Henday open while it tries again")
+                        .failed();
+                    diary.toasts.update(cx, |toasts, cx| toasts.push(toast, cx));
+                    cx.notify();
+                } else if diary.writes.get() == writes {
+                    window.remove_window();
+                } else {
+                    // An edit or sync arrived while the first save was pending.
+                    diary.request_close(window, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
     fn send(&self, task: Task) {
         if let Some(tasks) = &self.tasks {
             // Gone only if it couldn't be opened, which is said already.
+            self.writes.set(self.writes.get().wrapping_add(1));
             let _ = tasks.send(task);
         }
     }
@@ -1626,7 +1682,7 @@ impl Diary {
         let control = modifiers.control && !modifiers.alt && !modifiers.shift;
         if control && matches!(keys.key.as_str(), "w" | "q") {
             cx.stop_propagation();
-            cx.quit();
+            self.request_close(window, cx);
             return;
         }
         if self.open == Some(Open::SignIn) && is_back_key(keys) {

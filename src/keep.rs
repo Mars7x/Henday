@@ -54,17 +54,95 @@ pub enum Task {
         progress: Option<Progress>,
     },
     Settings(Settings),
+    /// Tell the window if all changes up to this point reached disk.
+    Check(async_channel::Sender<bool>),
     /// Nothing more is coming: finish.
     Stop,
 }
 
 pub enum News {
+    #[cfg(target_os = "linux")]
+    Open(PathBuf),
     Loaded(Book, Vec<Progress>, Settings),
     /// It can't be opened, and nothing will be written to it.
     Failed(StoreError),
     /// Whether all that was changed has been written.
     Saved(bool),
 }
+
+/// Only the owner of the database lock listens for import previews.
+#[cfg(target_os = "linux")]
+mod handoff {
+    use super::*;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::net::UnixDatagram;
+
+    pub(super) struct Inbox {
+        path: PathBuf,
+        wake: UnixDatagram,
+    }
+
+    impl Drop for Inbox {
+        fn drop(&mut self) {
+            let _ = self.wake.send(&[]);
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+
+    pub(super) fn listen(
+        calendar: &Path,
+        news: async_channel::Sender<News>,
+    ) -> std::io::Result<Inbox> {
+        let path = calendar.with_extension("sock");
+        // A socket can be left behind after an unexpected exit.
+        use std::os::unix::fs::FileTypeExt;
+        if std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.file_type().is_socket()) {
+            std::fs::remove_file(&path)?;
+        }
+        let socket = UnixDatagram::bind(&path)?;
+        let wake = UnixDatagram::unbound()?;
+        wake.connect(&path)?;
+        wake.set_nonblocking(true)?;
+        let inbox = Inbox { path, wake };
+        std::thread::Builder::new()
+            .name("calendar files".into())
+            .spawn(move || {
+                let mut bytes = [0; 4097];
+                while let Ok(n) = socket.recv(&mut bytes) {
+                    if n == 0 || news.is_closed() {
+                        break;
+                    }
+                    let path = Path::new(std::ffi::OsStr::from_bytes(&bytes[..n]));
+                    if n < bytes.len()
+                        && path.is_absolute()
+                        && path
+                            .extension()
+                            .is_some_and(|ext| ext.eq_ignore_ascii_case("ics"))
+                        && news.send_blocking(News::Open(path.to_owned())).is_err()
+                    {
+                        break;
+                    }
+                }
+            })?;
+        Ok(inbox)
+    }
+
+    pub fn forward(calendar: &Path, file: &Path) -> bool {
+        let Ok(path) = std::path::absolute(file) else {
+            return false;
+        };
+        let bytes = path.as_os_str().as_bytes();
+        let send = || -> std::io::Result<usize> {
+            let socket = UnixDatagram::unbound()?;
+            socket.set_nonblocking(true)?;
+            socket.send_to(bytes, calendar.with_extension("sock"))
+        };
+        bytes.len() <= 4096 && send().is_ok_and(|n| n == bytes.len())
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub use handoff::forward;
 
 pub struct Keeper {
     tasks: Sender<Task>,
@@ -83,6 +161,10 @@ impl Keeper {
                     .and_then(|lock| open(&path).map(|data| (lock, data)));
                 match opened {
                     Ok((_lock, (store, book, progress, settings))) => {
+                        #[cfg(target_os = "linux")]
+                        let _inbox = handoff::listen(&path, news.clone()).map_err(|error| {
+                            log::warn!("Couldn’t listen for calendar files: {error}");
+                        });
                         let _ = news.send_blocking(News::Loaded(book, progress, settings));
                         keep(store, waiting, &news);
                     }
@@ -136,11 +218,7 @@ fn first_calendars() -> Vec<Calendar> {
     ]
 }
 
-fn keep(
-    mut store: Store,
-    waiting: Receiver<Task>,
-    news: &async_channel::Sender<News>,
-) {
+fn keep(mut store: Store, waiting: Receiver<Task>, news: &async_channel::Sender<News>) {
     let mut held: VecDeque<Task> = VecDeque::new();
     let mut stopping = false;
     loop {
@@ -169,10 +247,23 @@ fn keep(
                 Task::Settings(settings) => serde_json::to_string(settings)
                     .map_err(StoreError::from)
                     .and_then(|settings| store.keep_settings(&settings)),
+                Task::Check(reply) => {
+                    let _ = reply.try_send(true);
+                    Ok(())
+                }
                 Task::Stop => Ok(()),
             };
             if let Err(error) = kept {
                 log::error!("Couldn’t save: {error:?}");
+                // A failed close request must not close the window unexpectedly
+                // later. Only the writes stay in the queue for the next try.
+                held.retain(|task| match task {
+                    Task::Check(reply) => {
+                        let _ = reply.try_send(false);
+                        false
+                    }
+                    _ => true,
+                });
                 break;
             }
             held.pop_front();
@@ -197,6 +288,46 @@ mod tests {
 
     fn told(news: &async_channel::Receiver<News>) -> News {
         news.recv_blocking().expect("news")
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_second_launch_passes_the_file_to_the_window_holding_the_lock() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("calendar.db");
+        let file = folder.path().join("Calendar file.ICS");
+        let (send, news) = async_channel::unbounded();
+        let keeper = Keeper::start(path.clone(), send).unwrap();
+        assert!(matches!(told(&news), News::Loaded(..)));
+        assert!(forward(&path, &file));
+        assert!(matches!(told(&news), News::Open(other) if other == file));
+        keeper.finish();
+        assert!(!forward(&path, &file));
+    }
+
+    #[test]
+    fn close_checks_follow_the_writes_and_report_a_failed_transaction() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("calendar.db");
+        let (send, news) = async_channel::unbounded();
+        let keeper = Keeper::start(path.clone(), send).unwrap();
+        let News::Loaded(mut book, _, _) = told(&news) else {
+            panic!("it opens")
+        };
+        for ok in [true, false] {
+            if !ok {
+                // Two calendars with the same primary key cannot be written.
+                book.calendars.push(book.calendars[0].clone());
+            }
+            keeper
+                .tasks()
+                .send(Task::Calendars(book.calendars.clone()))
+                .unwrap();
+            let (send, reply) = async_channel::bounded(1);
+            keeper.tasks().send(Task::Check(send)).unwrap();
+            assert_eq!(reply.recv_blocking(), Ok(ok));
+        }
+        keeper.finish();
     }
 
     #[test]
@@ -249,10 +380,16 @@ mod tests {
         };
         assert_eq!(read, settings(30));
 
-        assert!(matches!(claim(&path, Duration::ZERO), Err(StoreError::InUse)));
+        assert!(matches!(
+            claim(&path, Duration::ZERO),
+            Err(StoreError::InUse)
+        ));
         keeper.tasks().send(Task::Settings(settings(45))).unwrap();
         assert!(matches!(told(&news), News::Saved(true)));
-        assert!(matches!(claim(&path, Duration::ZERO), Err(StoreError::InUse)));
+        assert!(matches!(
+            claim(&path, Duration::ZERO),
+            Err(StoreError::InUse)
+        ));
         keeper.finish();
         let _next = claim(&path, Duration::ZERO).unwrap();
         let kept = last.settings().unwrap();

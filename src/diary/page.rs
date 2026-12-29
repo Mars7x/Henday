@@ -198,7 +198,9 @@ impl Diary {
             let button = self.ring.control(button, "add".into(), radius::PILL, cx);
             noted(button, &self.plus)
         });
-        let header = HeaderBar::new("header").gap(px(space::S));
+        let header = HeaderBar::new("header")
+            .on_close(Self::act(cx, Self::request_close))
+            .gap(px(space::S));
         if room == Room::Phone {
             // The month is said under it, large.
             // The calendars are where a wider window has its sidebar.
@@ -1199,7 +1201,12 @@ impl Diary {
                     .focus_ring(&self.ring),
             )
             .child(div().flex_none().child(over))
-            .child(div().flex_1().min_h_0().child(motion::steady(&making, view)));
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .child(motion::steady(&making, view)),
+            );
         // A phone's page is laid out another way: it fades in over the other.
         let content = motion::crossfade("room-comes", phone, style.main, content);
         let events = NavigationPage::new("events", self.title(room))
@@ -1220,6 +1227,7 @@ impl Diary {
 
 impl Render for Diary {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.open_waiting_file(window, cx);
         self.ring.begin();
         let style = cx.global::<Style>().clone();
         let floating = window::floating(window);
