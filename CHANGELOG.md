@@ -6,17 +6,17 @@ What changed in Henday, newest first.
 
 ### Added
 
-- About has What's new, and a way to report a problem
+- About has What’s new, and a way to report a problem
 
 ### Changed
 
 - A pill with one button in it, such as Today, darkens and shrinks whole. Pushed past an
   edge, a pill stretches and springs back.
-- An event's sheet on a phone has no Close button, as no other sheet does: swipe it down
+- An event’s sheet on a phone has no Close button, as no other sheet does: swipe it down
 
 ### Fixed
 
-- Settings has a scrollbar where it's longer than the window
+- Settings has a scrollbar where it’s longer than the window
 - The count of invitations is grey like any other, and in line with the calendars
 
 - Going back to the tab just left always slides the highlight there. It could jump.
@@ -28,31 +28,31 @@ Henday runs on iPhones too, and is much better by touch.
 
 ### Added
 
-- Henday for iPhones, as an `.ipa` you sign yourself. It isn't in the App Store.
-- On a phone, times are turned to with wheels. Press a month's name to turn to a far-off
+- Henday for iPhones, as an `.ipa` you sign yourself. It isn’t in the App Store.
+- On a phone, times are turned to with wheels. Press a month’s name to turn to a far-off
   month and year.
-- A new event can be added from a phone's sheet
+- A new event can be added from a phone’s sheet
 
 ### Changed
 
 - Days and times open under what they change, and the sheet makes room
 - On a phone the views float over the page in a pill, with Today in one of its own, and the
-  header's buttons share another
+  header’s buttons share another
 - A whole month fits on a phone, with up to three events a day
 - The months stay where you leave them
 - Swiping past several days at once is easier
 - Another view grows or fades in, and an event that moves glides to its new time
-- Search lists what's coming first. Choosing a view or Today leaves the search.
+- Search lists what’s coming first. Choosing a view or Today leaves the search.
 - A new app icon: a white hen in the shape of a 2, on a chestnut calendar page
 
 ### Fixed
 
-- A long calendar name or repeat fits a phone's width
+- A long calendar name or repeat fits a phone’s width
 - The sidebar scrolls to its end on a phone on its side
 
 ### Known problems
 
-- VoiceOver can't read Henday on an iPhone yet.
+- VoiceOver can’t read Henday on an iPhone yet.
 - Another program on your computer could cut Henday off from the desktop with a malformed
   message ([RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724)).
 
@@ -64,7 +64,7 @@ desktop, a laptop or a phone-sized screen.
 - Month, week and agenda views
 - iCloud calendars you can read and change
 - Calendars of your own, with no account needed
-- Works offline, and sends your changes when you're back online
+- Works offline, and sends your changes when you’re back online
 - Repeating events, where you can change one or all the later ones
 - Time zones, for events somewhere else
 - Alerts, as notifications
