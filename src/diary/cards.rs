@@ -151,7 +151,12 @@ impl Diary {
                 format!("{} to {}", clock(start), clock(end))
             }
             EventTime::Timed { start, end } => {
-                format!("{} to {} on {}", clock(start), clock(end), day(end.date(), year))
+                format!(
+                    "{} to {} on {}",
+                    clock(start),
+                    clock(end),
+                    day(end.date(), year)
+                )
             }
         };
         let head = div()
@@ -288,11 +293,7 @@ impl Diary {
             )
             .when_some(entry.repeat.as_ref(), |options, repeat| {
                 let words = repeat_words(repeat, entry.one.at.date());
-                options.row(
-                    ActionRow::new("Repeat")
-                        .value(words)
-                        .build(style),
-                )
+                options.row(ActionRow::new("Repeat").value(words).build(style))
             })
             .row(
                 ActionRow::new("Alert")
@@ -841,7 +842,10 @@ impl Diary {
                 });
                 let others = [self.zone_here(), draft.zone.clone(), came.clone().flatten()];
                 let zones = self.zones(others, draft.first.at(12, 0, 0, 0));
-                let zones = zones.iter().cloned().map(|(name, words)| (Some(name), words));
+                let zones = zones
+                    .iter()
+                    .cloned()
+                    .map(|(name, words)| (Some(name), words));
                 let anywhere = draft.zone.is_none() || came == Some(None);
                 let anywhere = anywhere.then(|| (None, ANYWHERE.into()));
                 let zones = anywhere.into_iter().chain(zones).map(|(zone, words)| {

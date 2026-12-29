@@ -84,7 +84,10 @@ pub enum Problem {
     ICloud(#[from] Error),
     #[error(transparent)]
     Secrets(#[from] Trouble),
-    #[error("The password for iCloud isn’t in the {} any more", crate::secrets::NAME)]
+    #[error(
+        "The password for iCloud isn’t in the {} any more",
+        crate::secrets::NAME
+    )]
     NoPassword,
     #[error("iCloud isn’t connected any more")]
     NotConnected,

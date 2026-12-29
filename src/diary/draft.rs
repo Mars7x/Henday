@@ -333,7 +333,9 @@ impl Draft {
         if end {
             return write(&self.to, time, cx);
         }
-        let was = self.time(false, cx).map(|from| self.first.to_datetime(from));
+        let was = self
+            .time(false, cx)
+            .map(|from| self.first.to_datetime(from));
         let ends = self.time(true, cx).map(|to| self.last.to_datetime(to));
         write(&self.from, time, cx);
         if let (Some(was), Some(ends)) = (was, ends)

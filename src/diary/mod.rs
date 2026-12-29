@@ -31,9 +31,9 @@ use self::settings::{Page, Setting};
 use crate::entries::{Entry, Group, Source};
 use crate::keep::{News, Task};
 use crate::online::{Ask, Heard};
-use crate::settings::Settings;
 use crate::reminders::{self, Reminder};
 use crate::sample;
+use crate::settings::Settings;
 use draft::Draft;
 pub use draft::Unfinished;
 use henday_core::{
@@ -47,8 +47,9 @@ use skaera::widgets::motion::Presence;
 use skaera::widgets::navigation::{breakpoints, is_back_key, is_forward_key};
 use skaera::widgets::toast::ToastId;
 use skaera::widgets::{
-    CalendarCursor, CalendarEvent, CalendarOpened, CalendarPlace, CalendarWheels, MonthView, PagerState, ScrollBar,
-    TextInput, TextInputEvent, TimeWheelState, Toast, Toasts, WeekView, focus::Ring, input::search,
+    CalendarCursor, CalendarEvent, CalendarOpened, CalendarPlace, CalendarWheels, MonthView,
+    PagerState, ScrollBar, TextInput, TextInputEvent, TimeWheelState, Toast, Toasts, WeekView,
+    focus::Ring, input::search,
 };
 use skaera::{
     App, Bounds, Context, Entity, FocusHandle, Focusable, Hsla, KeyDownEvent, Pixels, ScrollHandle,

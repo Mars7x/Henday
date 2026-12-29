@@ -105,7 +105,11 @@ mod phone {
 
     impl Secrets for Keyring {
         fn keep(&self, account: &AccountId, password: &Password) -> Result<(), Trouble> {
-            Ok(keychain::keep(APP_ID, &account.0, password.reveal().as_bytes())?)
+            Ok(keychain::keep(
+                APP_ID,
+                &account.0,
+                password.reveal().as_bytes(),
+            )?)
         }
 
         fn find(&self, account: &AccountId) -> Result<Option<Password>, Trouble> {

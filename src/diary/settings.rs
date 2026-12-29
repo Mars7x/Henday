@@ -110,7 +110,9 @@ impl Diary {
         match setting {
             Setting::OpensOn => VIEWS
                 .map(|(view, ..)| {
-                    offer(view.name(self.phone), view == now.opens_on, move |set| set.opens_on = view)
+                    offer(view.name(self.phone), view == now.opens_on, move |set| {
+                        set.opens_on = view
+                    })
                 })
                 .into(),
             Setting::WeekStarts => WeekStarts::ALL

@@ -2,11 +2,39 @@
 
 What changed in Henday, newest first.
 
-## Unreleased
+## 2026.12.28
+
+Henday runs on iPhones too, and is much better by touch.
+
+### Added
+
+- Henday for iPhones, as an `.ipa` you sign yourself. It isn't in the App Store.
+- On a phone, times are turned to with wheels. Press a month's name to turn to a far-off
+  month and year.
+- A new event can be added from a phone's sheet
 
 ### Changed
 
-- A new app icon: a white hen in the shape of a 2, on a chestnut calendar page.
+- Days and times open under what they change, and the sheet makes room
+- On a phone the views float over the page in a pill, with Today in one of its own, and the
+  header's buttons share another
+- A whole month fits on a phone, with up to three events a day
+- The months stay where you leave them
+- Swiping past several days at once is easier
+- Another view grows or fades in, and an event that moves glides to its new time
+- Search lists what's coming first. Choosing a view or Today leaves the search.
+- A new app icon: a white hen in the shape of a 2, on a chestnut calendar page
+
+### Fixed
+
+- A long calendar name or repeat fits a phone's width
+- The sidebar scrolls to its end on a phone on its side
+
+### Known problems
+
+- VoiceOver can't read Henday on an iPhone yet.
+- Another program on your computer could cut Henday off from the desktop with a malformed
+  message ([RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724)).
 
 ## 2026.12.27
 

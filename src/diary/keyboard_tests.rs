@@ -455,7 +455,8 @@ fn a_time_is_turned_to_on_a_phone(cx: &mut TestAppContext) {
     window.run_until_parked();
     assert_eq!(times(window), ["18:00:00", "19:00:00"]);
     press(window, "escape");
-    assert!(has(&diary, window, |diary| diary.picking.is_none() && diary.draft.is_some()));
+    assert!(has(&diary, window, |diary| diary.picking.is_none()
+        && diary.draft.is_some()));
 }
 
 /// The month's last week comes clear of a phone's tabs when it's gone to.
@@ -471,9 +472,14 @@ fn a_months_last_week_is_gone_to_on_a_phone(cx: &mut TestAppContext) {
         cx.notify();
     });
     window.run_until_parked();
-    let week = window.debug_bounds("ground-2026-12-31").expect("its last week");
+    let week = window
+        .debug_bounds("ground-2026-12-31")
+        .expect("its last week");
     let page = window.debug_bounds("month").unwrap();
-    assert!(week.bottom() < page.bottom() - px(50.), "{week:?} in {page:?}");
+    assert!(
+        week.bottom() < page.bottom() - px(50.),
+        "{week:?} in {page:?}"
+    );
     let title = diary.read_with(window, |diary, _| diary.month_shown());
     assert_eq!(title.month(), 12);
 }
@@ -486,7 +492,9 @@ fn a_new_event_leaves_the_keyboard_down_on_a_phone(cx: &mut TestAppContext) {
     window.simulate_resize(size(px(360.), px(800.)));
     window.run_until_parked();
     press(window, "ctrl-n");
-    window.executor().advance_clock(std::time::Duration::from_secs(1));
+    window
+        .executor()
+        .advance_clock(std::time::Duration::from_secs(1));
     window.run_until_parked();
     let title = diary.read_with(window, |diary, cx| {
         skaera::Focusable::focus_handle(&diary.draft.as_ref().unwrap().title, cx)
@@ -507,7 +515,10 @@ fn a_birthday_is_turned_to(cx: &mut TestAppContext) {
     });
     window.run_until_parked();
     let tap = |window: Window, id: &'static str, down: f32| {
-        let at = window.debug_bounds(id).unwrap_or_else(|| panic!("no {id}")).center();
+        let at = window
+            .debug_bounds(id)
+            .unwrap_or_else(|| panic!("no {id}"))
+            .center();
         window.simulate_click(at + point(px(0.), px(down)), Default::default());
         window.run_until_parked();
     };
@@ -541,7 +552,10 @@ fn a_long_calendar_name_fits_a_phone(cx: &mut TestAppContext) {
     window.run_until_parked();
     press(window, "ctrl-n");
     let button = window.debug_bounds("set-calendar").expect("its calendar");
-    assert!(button.right() <= px(344.) && button.size.width > px(150.), "{button:?}");
+    assert!(
+        button.right() <= px(344.) && button.size.width > px(150.),
+        "{button:?}"
+    );
 }
 
 #[skaera::test]
@@ -824,7 +838,8 @@ fn a_picker_opens_under_its_line(cx: &mut TestAppContext) {
         assert!(card.left() >= px(0.) && card.right() <= px(wide), "{wide}");
         // Escape closes it alone, and the keyboard's back where it was.
         press(window, "escape");
-        assert!(has(&diary, window, |diary| diary.picking.is_none() && diary.draft.is_some()));
+        assert!(has(&diary, window, |diary| diary.picking.is_none()
+            && diary.draft.is_some()));
         assert_eq!(focused(window), starts);
         // So does what opened it.
         press(window, "enter");
@@ -851,7 +866,10 @@ fn a_wheel_in_a_sheet_is_turned_by_a_finger(cx: &mut TestAppContext) {
     press(window, "ctrl-n");
     focus(window, "Starts at: 17:00");
     press(window, "enter");
-    let at = window.debug_bounds("wheels-hour").expect("the wheels").center();
+    let at = window
+        .debug_bounds("wheels-hour")
+        .expect("the wheels")
+        .center();
     let sheet = |window: Window| window.debug_bounds("set-first").unwrap().top();
     let was = sheet(window);
     let mut finger = |down: f32, touch_phase: skaera::TouchPhase| {
@@ -873,7 +891,13 @@ fn a_wheel_in_a_sheet_is_turned_by_a_finger(cx: &mut TestAppContext) {
     });
     window.run_until_parked();
     let from = diary.read_with(window, |diary, cx| {
-        diary.draft.as_ref().unwrap().time(false, cx).unwrap().hour()
+        diary
+            .draft
+            .as_ref()
+            .unwrap()
+            .time(false, cx)
+            .unwrap()
+            .hour()
     });
     // Flung, it may go on past midnight.
     assert_ne!(from, 17);

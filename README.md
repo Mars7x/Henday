@@ -12,7 +12,7 @@ Henday shows your iCloud calendars and ones kept on your computer, side by
 side. It fits a desktop, a laptop or a phone-sized screen.
 
 Henday is written in Rust with the [Skaera](https://github.com/Mars7x/Skaera)
-toolkit, and runs on Linux with Wayland.
+toolkit, and runs on Linux with Wayland and on iPhones.
 
 ## Features
 
@@ -44,6 +44,13 @@ Then download the file for your computer from the
 
 To update, do the same with the new release.
 
+### On an iPhone
+
+Henday isn't in the App Store. The latest release has `Henday.ipa`, for iOS 15 or later,
+which isn't signed. Install it with something that signs it with your own Apple account,
+such as [iloader](https://github.com/nab138/iloader). With a free account it has to be
+installed again every 7 days.
+
 ### Build it yourself
 
 You also need `git`. Run:
@@ -74,8 +81,8 @@ flatpak uninstall io.github.Mars7x.Henday
 
 - iCloud needs an app-specific password, not your usual one.
   [Using Henday](docs/usage.md#connect-icloud) shows how to make one.
-- Alerts come only while Henday is open.
-- Everything is kept in `~/.var/app/io.github.Mars7x.Henday/`.
+- On a computer, alerts come only while Henday is open. An iPhone gives them by itself.
+- Everything is kept in `~/.var/app/io.github.Mars7x.Henday/`, or in the app on an iPhone.
 - Henday isn't on Flathub yet.
 
 ## Documentation

@@ -1,7 +1,7 @@
 # Builds Henday's Flatpak for x86_64 and aarch64 (ARM) with Flathub's builder,
 # as scripts/install-flatpak.sh does, each on a runner of its own kind, and
 # keeps the bundles as artifacts. A pushed tag (v2026.12.26) also publishes both as
-# that tag's GitHub release, once both have built.
+# that tag's GitHub release, with the iPhone's .ipa, once all have built.
 #
 # Workaround: on the runner itself, not in flathub-infra's container, whose
 # preinstalled SDK can't be updated on GitHub's Docker ("Invalid cross-device
@@ -61,9 +61,13 @@ jobs:
           name: henday-${{ matrix.arch }}
           path: henday-${{ matrix.arch }}.flatpak
 
+  ios:
+    if: startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/ios.yml
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: flatpak
+    needs: [flatpak, ios]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -91,6 +95,8 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           name: Henday ${{ steps.page.outputs.version }}
-          files: downloads/*.flatpak
+          files: |
+            downloads/*.flatpak
+            downloads/*.ipa
           fail_on_unmatched_files: true
           body_path: ${{ runner.temp }}/page.md

@@ -52,7 +52,10 @@ pub fn due<'a>(
 /// Shows them. A desktop that can't is no reason to stop.
 #[cfg(target_os = "linux")]
 pub async fn show(reminders: Vec<Reminder>) {
-    for Reminder { id, title, words, .. } in &reminders {
+    for Reminder {
+        id, title, words, ..
+    } in &reminders
+    {
         if let Err(error) = skaera::portal::notify(id, title, words).await {
             log::warn!("Couldn’t show a reminder: {error}");
         }
@@ -87,7 +90,13 @@ pub fn set_ahead(mut reminders: Vec<Reminder>, zone: &TimeZone) {
     }
     notices::take_back_all();
     let now = Timestamp::now();
-    for Reminder { id, title, words, at } in reminders {
+    for Reminder {
+        id,
+        title,
+        words,
+        at,
+    } in reminders
+    {
         // As time passes, and not by the clock, which may be put forward before then.
         let Ok(at) = zone.to_timestamp(*at) else {
             continue;

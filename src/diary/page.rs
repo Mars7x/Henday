@@ -15,10 +15,10 @@ use skaera::widgets::style::{radius, space, text};
 use skaera::widgets::toast::ToastAction;
 use skaera::widgets::{
     ActionRow, Banner, BannerKind, Button, ButtonPill, ButtonSize, Calendar, CalendarColour,
-    CalendarCursor, CalendarEvent, CalendarSlot, CheckButton, EventTime, HeaderBar, Menu, MenuButton,
-    MenuItem, MonthView, NavigationPage, OverlaySplitView, Pager, Popover, PreferencesGroup, ScrolledWindow,
-    SearchBar, SearchEntry, StatusIndicator, StatusPage, Style, ToastOverlay, ViewSwitcher,
-    ViewSwitcherBar, ViewSwitcherItem, WeekView, window,
+    CalendarCursor, CalendarEvent, CalendarSlot, CheckButton, EventTime, HeaderBar, Menu,
+    MenuButton, MenuItem, MonthView, NavigationPage, OverlaySplitView, Pager, Popover,
+    PreferencesGroup, ScrolledWindow, SearchBar, SearchEntry, StatusIndicator, StatusPage, Style,
+    ToastOverlay, ViewSwitcher, ViewSwitcherBar, ViewSwitcherItem, WeekView, window,
 };
 use skaera::{
     AnyElement, Bounds, Context, Div, ElementId, FontWeight, Hsla, Kept as Recorded, Pixels,
@@ -169,7 +169,11 @@ impl Diary {
         let act = Self::act(cx, Self::toggle_search);
         let phone = room == Room::Phone;
         let page = style;
-        let style = &if phone { floating_palette(style) } else { style.clone() };
+        let style = &if phone {
+            floating_palette(style)
+        } else {
+            style.clone()
+        };
         let search = round(Button::new("find"), phone)
             .size(ButtonSize::Icon)
             .icon("system-search")
@@ -209,7 +213,9 @@ impl Diary {
                 .label(label)
                 .on_click(Self::on(cx, |diary, _| diary.show_dialog(Open::Calendars)))
                 .build(style);
-            let button = self.ring.control(button, "calendars".into(), radius::PILL, cx);
+            let button = self
+                .ring
+                .control(button, "calendars".into(), radius::PILL, cx);
             // Over the pill, whose edge would go across it.
             let marked = div()
                 .relative()
@@ -222,7 +228,11 @@ impl Diary {
                 .button(search)
                 .when_some(add, ButtonPill::button)
                 .button(self.main_menu(style, window, cx));
-            return header.start_buttons(true).start(marked).title(div()).end(does.build(page));
+            return header
+                .start_buttons(true)
+                .start(marked)
+                .title(div())
+                .end(does.build(page));
         }
         let out = self.flap_out(room);
         let act = Self::act(cx, move |diary, _, _| diary.flap = Some(!out));
@@ -237,9 +247,7 @@ impl Diary {
             .chosen(out)
             .on_click(move |_, window, cx| act(window, cx))
             .build(style);
-        let flap = self
-            .ring
-            .control(flap, "sidebar".into(), radius::PILL, cx);
+        let flap = self.ring.control(flap, "sidebar".into(), radius::PILL, cx);
         header
             .start_buttons(!out)
             .start(flap)
@@ -256,7 +264,10 @@ impl Diary {
     /// it floats, as on a phone, the days are swiped, or a phone's arrows are over them.
     fn view_bar(&self, room: Room, style: &Style, cx: &Context<Self>) -> Stateful<Div> {
         let days = room == Room::Phone;
-        let shown = VIEWS.iter().position(|view| view.0 == self.view).unwrap_or(0);
+        let shown = VIEWS
+            .iter()
+            .position(|view| view.0 == self.view)
+            .unwrap_or(0);
         let items = VIEWS.iter().map(|&(view, icon)| {
             let name = view.name(days);
             ViewSwitcherItem::new(format!("view-{name}"), name).icon(icon)
@@ -272,7 +283,10 @@ impl Diary {
         if self.floats() {
             let today = ViewSwitcherItem::new("today", "Today").icon("today");
             return items
-                .fold(ViewSwitcherBar::new("views").label("View"), ViewSwitcherBar::item)
+                .fold(
+                    ViewSwitcherBar::new("views").label("View"),
+                    ViewSwitcherBar::item,
+                )
                 .action(today, go)
                 .active(shown)
                 .on_activate(choose)
@@ -351,7 +365,13 @@ impl Diary {
             .item(about)
             .items(self.can_set().then_some(settings));
         MenuButton::new("main-menu")
-            .map(|button| if self.phone { button.in_pill() } else { button.pill() })
+            .map(|button| {
+                if self.phone {
+                    button.in_pill()
+                } else {
+                    button.pill()
+                }
+            })
             .icon("open-menu")
             .label("Menu")
             .menu(menu)
@@ -661,7 +681,9 @@ impl Diary {
             .open_days(phone)
             // A phone has them over the page.
             .weekdays(!phone)
-            .when(self.floats(), |month| month.room_below(floating_room(window)))
+            .when(self.floats(), |month| {
+                month.room_below(floating_room(window))
+            })
             .focus(&self.page)
             .focus_ring(&self.ring)
             .on_cursor(Self::on(cx, |diary, at: &CalendarCursor| diary.move_to(at)))
@@ -748,9 +770,7 @@ impl Diary {
             )
             .now(self.now)
             .clock(self.settings.clock())
-            .when(self.floats(), |week| {
-                week.room_below(floating_room(window))
-            })
+            .when(self.floats(), |week| week.room_below(floating_room(window)))
             .when_some(adding, WeekView::adding)
             .focus(&self.page)
             .focus_ring(&self.ring)
@@ -766,14 +786,7 @@ impl Diary {
     }
 
     /// The events a day from the cursor's on, or those a search found.
-    fn agenda(
-        &self,
-        words: &str,
-        phone: bool,
-        style: &Style,
-        window: &Window,
-        cx: &Context<Self>,
-    ) -> AnyElement {
+    fn agenda(&self, words: &str, phone: bool, style: &Style, cx: &Context<Self>) -> AnyElement {
         let listing = self.listing(words);
         if listing.days.is_empty() {
             let (title, line) = match words.is_empty() {
@@ -801,7 +814,12 @@ impl Diary {
         }
         let most = self.listed.get();
         let shown = (
-            (self.cursor.date, words.to_owned(), phone, most.min(listing.count)),
+            (
+                self.cursor.date,
+                words.to_owned(),
+                phone,
+                most.min(listing.count),
+            ),
             (self.today(), self.settings.clock(), self.listed_from()),
         );
         let groups = Self::still(
@@ -841,19 +859,19 @@ impl Diary {
                     .into_any_element()
             },
         );
-        let below = if self.floats() {
-            floating_room(window)
-        } else {
-            space::XL
-        };
-        self.listed(groups.fits().w_full(), below, style)
+        self.listed(groups.fits().w_full(), style)
             .into_any_element()
     }
 
     /// A month's events from the cursor's day on, or those a search found.
     pub(super) fn listing(&self, words: &str) -> Rc<Listing> {
         let today = self.today();
-        let key = (words.to_lowercase(), self.cursor.date, today, self.listed_from());
+        let key = (
+            words.to_lowercase(),
+            self.cursor.date,
+            today,
+            self.listed_from(),
+        );
         let mut made = self.listing.borrow_mut();
         if let Some((before, listing)) = &*made
             && *before == key
@@ -862,7 +880,10 @@ impl Diary {
         }
         // Another list is seen from its start. The same one, with an event changed in it,
         // stays where it is.
-        if made.as_ref().is_none_or(|(before, _)| (&before.0, before.1) != (&key.0, key.1)) {
+        if made
+            .as_ref()
+            .is_none_or(|(before, _)| (&before.0, before.1) != (&key.0, key.1))
+        {
             self.listed.set(LISTED);
             self.list_scroll.set_offset(skaera::point(px(0.), px(0.)));
         }
@@ -884,7 +905,12 @@ impl Diary {
                 entries::found(found, today)
             }
         };
-        let places: HashMap<_, _> = self.entries.iter().enumerate().map(|(at, entry)| (entry.id, at)).collect();
+        let places: HashMap<_, _> = self
+            .entries
+            .iter()
+            .enumerate()
+            .map(|(at, entry)| (entry.id, at))
+            .collect();
         let place = |entry: &Entry| places[&entry.id];
         let days: Vec<(Date, Vec<usize>)> = days
             .into_iter()
@@ -914,14 +940,14 @@ impl Diary {
     }
 
     /// Rows down the middle of the page, scrolled.
-    fn listed(&self, rows: impl IntoElement, below: f32, style: &Style) -> Stateful<Div> {
+    fn listed(&self, rows: impl IntoElement, style: &Style) -> Stateful<Div> {
         let column = div()
             .w_full()
             .max_w(px(632.))
             .mx_auto()
             .px(px(space::L))
             .pt(px(space::S))
-            .pb(px(below))
+            .pb(px(space::XL))
             .child(rows);
         div()
             .id("list-section")
@@ -1066,8 +1092,8 @@ impl Diary {
                     .build(style)
                     .into_any_element()
             }
-            _ if found => self.agenda(&words, phone, style, window, cx),
-            View::Agenda => self.agenda("", phone, style, window, cx),
+            _ if found => self.agenda(&words, phone, style, cx),
+            View::Agenda => self.agenda("", phone, style, cx),
             View::Week => section(self.hours(room, self.events(), style, window, cx)),
             View::Month => section(self.month(self.events(), phone, style, window, cx)),
         };

@@ -4,8 +4,10 @@ name: iOS
 # the simulator. The .ipa isn't signed: whoever installs it signs it.
 on:
   push:
-    branches: [ios-support]
+    branches: [main]
     paths-ignore: ["**.md"]
+  # For a release (`flatpak.yml`).
+  workflow_call:
 
 permissions:
   contents: read
@@ -32,7 +34,7 @@ jobs:
           (cd out && zip -qr Henday.ipa Payload && unzip -l Henday.ipa)
       - uses: actions/upload-artifact@v4
         with:
-          name: app
+          name: henday-ios
           path: out/*.ipa
           if-no-files-found: error
 
