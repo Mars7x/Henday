@@ -11,6 +11,8 @@ What changed in Henday, newest first.
 
 ### Changed
 
+- Floating tabs pick up a little colour from the page. A pale highlight follows the tab you choose.
+
 - The pages of Settings slide past each other as you change tabs
 - A pill with one button in it, such as Today, darkens and shrinks whole. Pushed past an
   edge, a pill stretches and springs back.
