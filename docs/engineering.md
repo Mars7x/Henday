@@ -14,7 +14,6 @@ encryption). `rust-toolchain.toml` picks the Rust version.
 | `cargo run -- trip.ics` | Opens a calendar file to import |
 | `cargo test --workspace --locked` | Runs every test |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | Checks the code |
-| `scripts/install-flatpak.sh` | Builds and installs the Flatpak |
 
 Without `--sample`, a copy run this way keeps its calendar in
 `~/.local/share/henday/calendar.db`, apart from the installed app's.
@@ -37,6 +36,10 @@ CALENDAR_ICLOUD=http://127.0.0.1:8099 cargo run
 ```
 
 ### The Flatpak
+
+The commands that build and install it are in the [README](../README.md#build-it-yourself).
+They leave out `rofiles-fuse`, whose `fusermount` fails inside the builder on Ubuntu. It only
+guards the builder's cache.
 
 The Flatpak is built from this folder as it is, including changes that aren't
 committed, and Skaera at the release `Cargo.toml` names. It builds offline, so run

@@ -30,8 +30,13 @@ jobs:
         run: |
           rustup target add aarch64-apple-ios
           cargo build --locked --release --target aarch64-apple-ios --bin henday
-          packaging/ios/package.sh aarch64-apple-ios iPhoneOS out/Payload
-          (cd out && zip -qr Henday.ipa Payload && unzip -l Henday.ipa)
+          skaera=$(sed -n 's/^skaera = .*Mars7x\/Skaera".*tag = "\([^"]*\)".*/\1/p' Cargo.toml | head -1)
+          from=https://raw.githubusercontent.com/Mars7x/Skaera
+          code=tools/ios-app/src/main.rs
+          curl -fsSL "$from/$skaera/$code" -o "$RUNNER_TEMP/ios-app.rs" ||
+            curl -fsSL "$from/main/$code" -o "$RUNNER_TEMP/ios-app.rs"
+          rustc --edition 2024 "$RUNNER_TEMP/ios-app.rs" -o "$RUNNER_TEMP/ios-app"
+          "$RUNNER_TEMP/ios-app" target/aarch64-apple-ios/release/henday packaging/ios/Info.plist out
       - uses: actions/upload-artifact@v4
         with:
           name: henday-ios
@@ -49,8 +54,13 @@ jobs:
         run: |
           rustup target add aarch64-apple-ios-sim
           cargo build --locked --release --target aarch64-apple-ios-sim --bin henday
-          packaging/ios/package.sh aarch64-apple-ios-sim iPhoneSimulator out
-          codesign --force --sign - out/Henday.app
+          skaera=$(sed -n 's/^skaera = .*Mars7x\/Skaera".*tag = "\([^"]*\)".*/\1/p' Cargo.toml | head -1)
+          from=https://raw.githubusercontent.com/Mars7x/Skaera
+          code=tools/ios-app/src/main.rs
+          curl -fsSL "$from/$skaera/$code" -o "$RUNNER_TEMP/ios-app.rs" ||
+            curl -fsSL "$from/main/$code" -o "$RUNNER_TEMP/ios-app.rs"
+          rustc --edition 2024 "$RUNNER_TEMP/ios-app.rs" -o "$RUNNER_TEMP/ios-app"
+          "$RUNNER_TEMP/ios-app" target/aarch64-apple-ios-sim/release/henday packaging/ios/Info.plist out
       - name: Open it, on made-up events and then on its own
         run: |
           mkdir -p out/pictures

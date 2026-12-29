@@ -1,5 +1,5 @@
-# Henday as a Flatpak, the way it's packaged for Linux. scripts/install-flatpak.sh
-# builds and installs it. cargo-sources.json comes from Cargo.lock: run
+# Henday as a Flatpak, the way it's packaged for Linux. README.md says how to
+# build and install it. cargo-sources.json comes from Cargo.lock: run
 # Skaera's flatpak-sources whenever the lock changes.
 id: io.github.Mars7x.Henday
 runtime: org.freedesktop.Platform

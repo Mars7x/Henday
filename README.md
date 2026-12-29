@@ -55,23 +55,25 @@ installed again every 7 days.
 
 ### Build it yourself
 
-You also need `git`. Run:
+You also need `git`. Get Flathub's builder and the code:
 
 ```sh
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak install --user flathub org.flatpak.Builder
 git clone https://github.com/Mars7x/Henday
 cd Henday
-scripts/install-flatpak.sh
 ```
 
-This builds Henday and adds it to your app grid, for your user only. The first
-time, it also downloads the build tools, so it takes a while.
-
-To update, get the new code and install again:
+Then build Henday and add it to your app grid, for your user only:
 
 ```sh
-git pull
-scripts/install-flatpak.sh
+flatpak run org.flatpak.Builder --user --install --force-clean --disable-rofiles-fuse \
+  --state-dir=target/flatpak-state --install-deps-from=flathub \
+  target/flatpak-build packaging/flatpak/io.github.Mars7x.Henday.yml
 ```
+
+The first time, it also downloads the rest of the build tools, so it takes a while. To
+update, run `git pull`, then build it again.
 
 To uninstall:
 
