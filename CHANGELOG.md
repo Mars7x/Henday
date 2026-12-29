@@ -2,7 +2,7 @@
 
 What changed in Henday, newest first.
 
-## Unreleased
+## 2026.12.29
 
 ### Added
 
@@ -18,7 +18,6 @@ What changed in Henday, newest first.
 
 - Settings has a scrollbar where it’s longer than the window
 - The count of invitations is grey like any other, and in line with the calendars
-
 - Going back to the tab just left always slides the highlight there. It could jump.
 - The scrollbar stops above the pill at the foot of a phone. It faded away under it.
 
