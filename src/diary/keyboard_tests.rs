@@ -404,7 +404,10 @@ fn closing_waits_for_the_last_save_and_stays_open_if_it_fails(cx: &mut TestAppCo
     assert_eq!(window.windows().len(), 1);
     answer(false);
     window.run_until_parked();
-    assert!(has(&diary, window, |diary| matches!(diary.kept, Kept::Unsaved)));
+    assert!(has(&diary, window, |diary| matches!(
+        diary.kept,
+        Kept::Unsaved
+    )));
     press(window, "ctrl-q");
     window.update(|_, cx| {
         let diary = diary.read(cx);
@@ -417,6 +420,51 @@ fn closing_waits_for_the_last_save_and_stays_open_if_it_fails(cx: &mut TestAppCo
     answer(true);
     window.run_until_parked();
     assert!(window.windows().is_empty());
+}
+
+#[skaera::test]
+fn a_failed_close_keeps_the_offer_to_continue_a_draft(cx: &mut TestAppContext) {
+    let (diary, _tell, _say, window) = kept(cx, sample::book(), Settings::default());
+    press(window, "ctrl-n");
+    window.simulate_input("Tea");
+    press(window, "escape");
+    let before = unfinished(&diary, window).unfinished;
+    assert!(before.is_some());
+    // The test writer is disconnected, so the check cannot succeed.
+    press(window, "ctrl-w");
+    assert!(has(&diary, window, |diary| matches!(
+        diary.kept,
+        Kept::Unsaved
+    )));
+    assert_eq!(unfinished(&diary, window).unfinished, before);
+    press(window, "ctrl-z");
+    assert!(has(&diary, window, |diary| diary.card.open));
+    assert_eq!(title(&diary, window), "Tea");
+}
+
+#[cfg(target_os = "linux")]
+#[skaera::test]
+fn a_file_arriving_during_a_save_keeps_the_window_open(cx: &mut TestAppContext) {
+    let (diary, tell, _say, window) = kept(cx, sample::book(), Settings::default());
+    press(window, "ctrl-n");
+    window.simulate_input("Tea");
+    let (send, tasks) = std::sync::mpsc::channel();
+    window.update(|_, cx| diary.update(cx, |diary, _| diary.tasks = Some(send)));
+    press(window, "ctrl-w");
+    let reply = tasks
+        .try_iter()
+        .find_map(|task| match task {
+            Task::Check(reply) => Some(reply),
+            _ => None,
+        })
+        .unwrap();
+    tell.try_send(News::Open("/tmp/tea.ics".into())).unwrap();
+    window.run_until_parked();
+    reply.try_send(true).unwrap();
+    window.run_until_parked();
+    assert_eq!(window.windows().len(), 1);
+    assert!(has(&diary, window, |diary| diary.files.len() == 1));
+    assert_eq!(title(&diary, window), "Tea");
 }
 
 #[skaera::test]

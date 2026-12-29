@@ -20,7 +20,7 @@ What changed in Henday, newest first.
 
 - The small calendar in the sidebar finishes turning when you swipe into another month
 - Two windows can no longer write over each other’s calendars. Opening a calendar file on Linux brings it to the window you have open.
-- Henday waits for your last changes to be saved before closing. If it can’t save, it stays open and tries again.
+- Henday waits for your last changes to be saved before closing. If it can’t save, it stays open, keeps the offer to continue a draft and tries again.
 - Changing or removing an alert in iCloud leaves the event’s other alerts in place
 - If the connection breaks while adding, renaming or deleting an iCloud calendar, Henday tries once more
 - A calendar file can no longer stop Henday or its syncing with an event of endless length, parts nested thousands deep, or a rule that repeats every second since long ago

@@ -292,7 +292,7 @@ pub struct Diary {
     kept: Kept,
     tasks: Option<Sender<Task>>,
     writes: Cell<u64>,
-    closing: bool,
+    closing: Option<u64>,
     asks: Option<Sender<Ask>>,
     online: accounts::Online,
     settings: Settings,
@@ -533,7 +533,7 @@ impl Diary {
             kept,
             tasks,
             writes: Cell::new(0),
-            closing: false,
+            closing: None,
             asks,
             online: accounts::Online::default(),
             settings: Settings::default(),
@@ -650,6 +650,8 @@ impl Diary {
                         }
                         #[cfg(target_os = "linux")]
                         News::Open(file) => {
+                            // A new launch has asked this window to stay open.
+                            diary.closing = None;
                             diary.files.push_back(file);
                             window.activate_window();
                         }
@@ -829,25 +831,36 @@ impl Diary {
             window.remove_window();
             return;
         }
-        if self.closing {
+        if self.closing.is_some() {
             return;
         }
-        self.closing = true;
         self.keep_draft(cx);
         let (send, reply) = async_channel::bounded(1);
         self.send(Task::Check(send));
         let writes = self.writes.get();
+        self.closing = Some(writes);
         cx.spawn_in(window, async move |diary, cx| {
             let saved = reply.recv().await == Ok(true);
             let _ = diary.update_in(cx, |diary, window, cx| {
-                diary.closing = false;
+                if diary.closing != Some(writes) {
+                    return;
+                }
+                diary.closing = None;
                 diary.keep_draft(cx);
                 if !saved {
                     diary.kept = Kept::Unsaved;
                     let toast = Toast::new("Couldn’t save your changes")
                         .detail("Leave Henday open while it tries again")
                         .failed();
-                    diary.toasts.update(cx, |toasts, cx| toasts.push(toast, cx));
+                    // Replacing Continue ordinarily discards the draft. Keep
+                    // it available until the reader decides what to do.
+                    if diary.left.is_some() {
+                        let toast = toast.action("write-on", "Continue");
+                        diary.left =
+                            Some(diary.toasts.update(cx, |toasts, cx| toasts.push(toast, cx)));
+                    } else {
+                        diary.toasts.update(cx, |toasts, cx| toasts.push(toast, cx));
+                    }
                     cx.notify();
                 } else if diary.writes.get() == writes {
                     window.remove_window();
