@@ -2,6 +2,13 @@
 
 What changed in Henday, newest first.
 
+## Unreleased
+
+### Fixed
+
+- Going back to the tab just left always slides the highlight there. It could jump.
+- The scrollbar stops above the pill at the foot of a phone. It faded away under it.
+
 ## 2026.12.28
 
 Henday runs on iPhones too, and is much better by touch.
