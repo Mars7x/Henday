@@ -18,6 +18,10 @@ pub type Progress = (CalendarId, String);
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
+    #[error("Close the other Henday window and try again")]
+    InUse,
+    #[error("Couldn’t lock the calendar for editing")]
+    Lock(#[source] std::io::Error),
     #[error("Couldn’t make the folder {folder}")]
     Folder {
         folder: PathBuf,

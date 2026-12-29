@@ -25,19 +25,19 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
       - name: Build
         run: |
           rustup target add aarch64-apple-ios
           cargo build --locked --release --target aarch64-apple-ios --bin henday
-          skaera=$(sed -n 's/^skaera = .*Mars7x\/Skaera".*tag = "\([^"]*\)".*/\1/p' Cargo.toml | head -1)
-          from=https://raw.githubusercontent.com/Mars7x/Skaera
-          code=tools/ios-app/src/main.rs
-          curl -fsSL "$from/$skaera/$code" -o "$RUNNER_TEMP/ios-app.rs" ||
-            curl -fsSL "$from/main/$code" -o "$RUNNER_TEMP/ios-app.rs"
+          from=https://raw.githubusercontent.com/Mars7x/Skaera/de1c4c3cadb37a3de32efc5e547faee0c71ea5ea
+          curl -fsSL "$from/tools/ios-app/src/main.rs" -o "$RUNNER_TEMP/ios-app.rs"
+          echo "c9096e24d1d8f0e666302e3f4fcf9a151f52a70fd4f63fdfb2c7702e28b5e919  $RUNNER_TEMP/ios-app.rs" | shasum -a 256 -c -
           rustc --edition 2024 "$RUNNER_TEMP/ios-app.rs" -o "$RUNNER_TEMP/ios-app"
           "$RUNNER_TEMP/ios-app" target/aarch64-apple-ios/release/henday packaging/ios/Info.plist out
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: henday-ios
           path: out/*.ipa
@@ -49,16 +49,16 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
       - name: Build
         run: |
           rustup target add aarch64-apple-ios-sim
           cargo build --locked --release --target aarch64-apple-ios-sim --bin henday
-          skaera=$(sed -n 's/^skaera = .*Mars7x\/Skaera".*tag = "\([^"]*\)".*/\1/p' Cargo.toml | head -1)
-          from=https://raw.githubusercontent.com/Mars7x/Skaera
-          code=tools/ios-app/src/main.rs
-          curl -fsSL "$from/$skaera/$code" -o "$RUNNER_TEMP/ios-app.rs" ||
-            curl -fsSL "$from/main/$code" -o "$RUNNER_TEMP/ios-app.rs"
+          from=https://raw.githubusercontent.com/Mars7x/Skaera/de1c4c3cadb37a3de32efc5e547faee0c71ea5ea
+          curl -fsSL "$from/tools/ios-app/src/main.rs" -o "$RUNNER_TEMP/ios-app.rs"
+          echo "c9096e24d1d8f0e666302e3f4fcf9a151f52a70fd4f63fdfb2c7702e28b5e919  $RUNNER_TEMP/ios-app.rs" | shasum -a 256 -c -
           rustc --edition 2024 "$RUNNER_TEMP/ios-app.rs" -o "$RUNNER_TEMP/ios-app"
           "$RUNNER_TEMP/ios-app" target/aarch64-apple-ios-sim/release/henday packaging/ios/Info.plist out
       - name: Open it, on made-up events and then on its own
@@ -91,7 +91,7 @@ jobs:
       - name: Crashes
         if: failure()
         run: cp ~/Library/Logs/DiagnosticReports/henday* out/pictures/ || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: simulator

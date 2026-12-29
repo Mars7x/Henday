@@ -198,8 +198,8 @@ Swipe a sheet down to close it.
 - You can't make a repeat that ends after a number of times, though one made
   elsewhere is shown.
 - Some unusual repeats can be seen but not changed.
-- Opening a file while Henday is running opens a second window. The two don't
-  share changes.
+- Close Henday before opening a calendar file from another app. Only one
+  window at a time can edit the calendar.
 - If a change can't be saved, Henday says so and keeps trying. Closing it before
   then loses the change.
 - Adding, renaming and deleting iCloud calendars, and answering invitations,

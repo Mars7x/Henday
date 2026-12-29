@@ -15,43 +15,27 @@ use std::time::{Duration, Instant};
 /// How long before what couldn't be written is tried again.
 const AGAIN: Duration = Duration::from_secs(5);
 
-/// The longest a Henday that opens waits for one that's writing.
-const PATIENCE: Duration = Duration::from_secs(10);
-
-/// Held by whichever Henday is writing to the calendar or first reading it, so
-/// that one opened again at once reads what the one just closed was still
-/// writing. Without it, the old settings would be read, and written back.
-struct Turn(Option<File>);
-
-impl Turn {
-    /// The file it's held by, beside the calendar. Without one, nothing waits.
-    fn of(calendar: &Path) -> Turn {
-        let made = || {
-            if let Some(folder) = calendar.parent() {
-                std::fs::create_dir_all(folder)?;
-            }
-            let file = calendar.with_extension("lock");
-            File::options().create(true).append(true).open(file)
-        };
-        Turn(made().map_err(|error| log::warn!("No lock: {error}")).ok())
+/// Keep the lock from the initial read through the last write. Each window
+/// has its own copy of the calendars and the queue of changes to send.
+fn claim(calendar: &Path, patience: Duration) -> Result<File, StoreError> {
+    if let Some(folder) = calendar.parent() {
+        std::fs::create_dir_all(folder).map_err(StoreError::Lock)?;
     }
-
-    /// Waits for it, but not for ever.
-    fn take(&self) {
-        let began = Instant::now();
-        while let Some(Err(std::fs::TryLockError::WouldBlock)) = self.0.as_ref().map(File::try_lock)
-        {
-            if began.elapsed() > PATIENCE {
-                log::warn!("Another Henday has been writing for long");
-                return;
+    let file = File::options()
+        .create(true)
+        .append(true)
+        .open(calendar.with_extension("lock"))
+        .map_err(StoreError::Lock)?;
+    let began = Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(std::fs::TryLockError::Error(error)) => return Err(StoreError::Lock(error)),
+            Err(std::fs::TryLockError::WouldBlock) if began.elapsed() >= patience => {
+                return Err(StoreError::InUse);
             }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }
-
-    fn give(&self) {
-        if let Some(file) = &self.0 {
-            let _ = file.unlock();
+            // A window just closed may still be saving.
+            Err(std::fs::TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(10)),
         }
     }
 }
@@ -95,14 +79,12 @@ impl Keeper {
         let thread = std::thread::Builder::new()
             .name("keeper".into())
             .spawn(move || {
-                let turn = Turn::of(&path);
-                turn.take();
-                let opened = open(&path);
-                turn.give();
+                let opened = claim(&path, Duration::from_secs(2))
+                    .and_then(|lock| open(&path).map(|data| (lock, data)));
                 match opened {
-                    Ok((store, book, progress, settings)) => {
+                    Ok((_lock, (store, book, progress, settings))) => {
                         let _ = news.send_blocking(News::Loaded(book, progress, settings));
-                        keep(store, waiting, &news, &turn);
+                        keep(store, waiting, &news);
                     }
                     Err(error) => {
                         log::error!("{}: {error:?}", path.display());
@@ -158,7 +140,6 @@ fn keep(
     mut store: Store,
     waiting: Receiver<Task>,
     news: &async_channel::Sender<News>,
-    turn: &Turn,
 ) {
     let mut held: VecDeque<Task> = VecDeque::new();
     let mut stopping = false;
@@ -172,9 +153,6 @@ fn keep(
             Ok(Task::Stop) | Err(RecvTimeoutError::Disconnected) => stopping = true,
             Ok(task) => held.push_back(task),
             Err(RecvTimeoutError::Timeout) => {}
-        }
-        if !held.is_empty() {
-            turn.take();
         }
         // In order: a later change may be to what an earlier one made.
         while let Some(task) = held.front() {
@@ -206,7 +184,6 @@ fn keep(
                 }
             }
         }
-        turn.give();
         let _ = news.try_send(News::Saved(held.is_empty()));
         if stopping {
             return;
@@ -259,33 +236,39 @@ mod tests {
             ..Settings::default()
         };
         let mut last = Store::open(&path).unwrap();
-        let writing = Turn::of(&path);
-        writing.take();
+        let writing = claim(&path, Duration::ZERO).unwrap();
         let (send, news) = async_channel::unbounded();
         let keeper = Keeper::start(path.clone(), send).unwrap();
         std::thread::sleep(Duration::from_millis(100));
         assert!(news.is_empty(), "it waits");
         let written = serde_json::to_string(&settings(30)).unwrap();
         last.keep_settings(&written).unwrap();
-        writing.give();
+        drop(writing);
         let News::Loaded(_, _, read) = told(&news) else {
             panic!("it opens");
         };
         assert_eq!(read, settings(30));
 
-        // And what it writes itself, it writes in its turn.
-        writing.take();
+        assert!(matches!(claim(&path, Duration::ZERO), Err(StoreError::InUse)));
         keeper.tasks().send(Task::Settings(settings(45))).unwrap();
-        std::thread::sleep(Duration::from_millis(100));
-        assert_eq!(last.settings().unwrap(), Some(written));
-        writing.give();
+        assert!(matches!(told(&news), News::Saved(true)));
+        assert!(matches!(claim(&path, Duration::ZERO), Err(StoreError::InUse)));
         keeper.finish();
+        let _next = claim(&path, Duration::ZERO).unwrap();
         let kept = last.settings().unwrap();
         assert_eq!(Settings::read(kept.as_deref()), settings(45));
-        assert!(
-            writing.0.as_ref().unwrap().try_lock().is_ok(),
-            "it's given back"
-        );
+    }
+
+    #[test]
+    fn a_missing_lock_never_allows_an_unprotected_write() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("calendar.db");
+        std::fs::create_dir(path.with_extension("lock")).unwrap();
+        let (send, news) = async_channel::unbounded();
+        let keeper = Keeper::start(path.clone(), send).unwrap();
+        assert!(matches!(told(&news), News::Failed(StoreError::Lock(_))));
+        keeper.finish();
+        assert!(!path.exists());
     }
 
     #[test]

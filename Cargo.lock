@@ -50,7 +50,7 @@ dependencies = [
  "futures-lite",
  "futures-util",
  "serde",
- "zbus 5.12.0",
+ "zbus 5.19.1",
 ]
 
 [[package]]
@@ -166,7 +166,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.4",
  "serde",
- "zbus 6.8.0",
+ "zbus 6.9.0",
 ]
 
 [[package]]
@@ -336,7 +336,7 @@ dependencies = [
  "enumflags2",
  "serde",
  "static_assertions",
- "zbus 5.12.0",
+ "zbus 5.19.1",
  "zbus-lockstep",
  "zbus-lockstep-macros",
  "zbus_names",
@@ -351,7 +351,7 @@ checksum = "2230e48787ed3eb4088996eab66a32ca20c0b67bbd4fd6cdfe79f04f1f04c9fc"
 dependencies = [
  "atspi-common",
  "serde",
- "zbus 5.12.0",
+ "zbus 5.19.1",
 ]
 
 [[package]]
@@ -439,7 +439,7 @@ checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 [[package]]
 name = "blade-graphics"
 version = "0.7.0"
-source = "git+https://github.com/Mars7x/Skaera?tag=v0.2.3#de1c4c3cadb37a3de32efc5e547faee0c71ea5ea"
+source = "git+https://github.com/Mars7x/Skaera?tag=v0.2.3#bc8fa1e64b217bced8243873b6a0dd7270c406d3"
 dependencies = [
  "ash",
  "ash-window",
@@ -462,7 +462,7 @@ dependencies = [
 [[package]]
 name = "blade-macros"
 version = "0.3.0"
-source = "git+https://github.com/Mars7x/Skaera?tag=v0.2.3#de1c4c3cadb37a3de32efc5e547faee0c71ea5ea"
+source = "git+https://github.com/Mars7x/Skaera?tag=v0.2.3#bc8fa1e64b217bced8243873b6a0dd7270c406d3"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -472,7 +472,7 @@ dependencies = [
 [[package]]
 name = "blade-util"
 version = "0.3.0"
-source = "git+https://github.com/Mars7x/Skaera?tag=v0.2.3#de1c4c3cadb37a3de32efc5e547faee0c71ea5ea"
+source = "git+https://github.com/Mars7x/Skaera?tag=v0.2.3#bc8fa1e64b217bced8243873b6a0dd7270c406d3"
 dependencies = [
  "blade-graphics",
  "bytemuck",
@@ -807,7 +807,7 @@ dependencies = [
 [[package]]
 name = "cosmic-text"
 version = "0.19.0"
-source = "git+https://github.com/Mars7x/Skaera?tag=v0.2.3#de1c4c3cadb37a3de32efc5e547faee0c71ea5ea"
+source = "git+https://github.com/Mars7x/Skaera?tag=v0.2.3#bc8fa1e64b217bced8243873b6a0dd7270c406d3"
 dependencies = [
  "bitflags 2.13.2",
  "fontdb",
@@ -1831,7 +1831,7 @@ dependencies = [
 [[package]]
 name = "kbvm"
 version = "0.2.0"
-source = "git+https://github.com/Mars7x/Skaera?tag=v0.2.3#de1c4c3cadb37a3de32efc5e547faee0c71ea5ea"
+source = "git+https://github.com/Mars7x/Skaera?tag=v0.2.3#bc8fa1e64b217bced8243873b6a0dd7270c406d3"
 dependencies = [
  "arrayvec",
  "bstr",
@@ -2164,19 +2164,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nix"
-version = "0.30.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "74523f3a35e05aba87a1d978330aef40f67b0304ac79c1c00b294c9830543db6"
-dependencies = [
- "bitflags 2.13.2",
- "cfg-if",
- "cfg_aliases",
- "libc",
- "memoffset",
-]
-
-[[package]]
 name = "num"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2399,7 +2386,7 @@ dependencies = [
  "serde_bytes",
  "sha2",
  "subtle",
- "zbus 6.8.0",
+ "zbus 6.9.0",
  "zeroize",
  "zgvariant",
 ]
@@ -3111,7 +3098,7 @@ checksum = "56199f7ddabf13fe5074ce809e7d3f42b42ae711800501b5b16ea82ad029c39d"
 [[package]]
 name = "skaera"
 version = "0.2.3"
-source = "git+https://github.com/Mars7x/Skaera?tag=v0.2.3#de1c4c3cadb37a3de32efc5e547faee0c71ea5ea"
+source = "git+https://github.com/Mars7x/Skaera?tag=v0.2.3#bc8fa1e64b217bced8243873b6a0dd7270c406d3"
 dependencies = [
  "skaera-core",
  "skaera-ios",
@@ -3123,7 +3110,7 @@ dependencies = [
 [[package]]
 name = "skaera-core"
 version = "0.2.3"
-source = "git+https://github.com/Mars7x/Skaera?tag=v0.2.3#de1c4c3cadb37a3de32efc5e547faee0c71ea5ea"
+source = "git+https://github.com/Mars7x/Skaera?tag=v0.2.3#bc8fa1e64b217bced8243873b6a0dd7270c406d3"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -3164,7 +3151,7 @@ dependencies = [
 [[package]]
 name = "skaera-decode"
 version = "0.2.3"
-source = "git+https://github.com/Mars7x/Skaera?tag=v0.2.3#de1c4c3cadb37a3de32efc5e547faee0c71ea5ea"
+source = "git+https://github.com/Mars7x/Skaera?tag=v0.2.3#bc8fa1e64b217bced8243873b6a0dd7270c406d3"
 dependencies = [
  "bytemuck",
  "half",
@@ -3187,7 +3174,7 @@ dependencies = [
 [[package]]
 name = "skaera-ios"
 version = "0.2.3"
-source = "git+https://github.com/Mars7x/Skaera?tag=v0.2.3#de1c4c3cadb37a3de32efc5e547faee0c71ea5ea"
+source = "git+https://github.com/Mars7x/Skaera?tag=v0.2.3#bc8fa1e64b217bced8243873b6a0dd7270c406d3"
 dependencies = [
  "anyhow",
  "async-task",
@@ -3205,7 +3192,7 @@ dependencies = [
 [[package]]
 name = "skaera-macros"
 version = "0.2.3"
-source = "git+https://github.com/Mars7x/Skaera?tag=v0.2.3#de1c4c3cadb37a3de32efc5e547faee0c71ea5ea"
+source = "git+https://github.com/Mars7x/Skaera?tag=v0.2.3#bc8fa1e64b217bced8243873b6a0dd7270c406d3"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3215,16 +3202,16 @@ dependencies = [
 [[package]]
 name = "skaera-portal"
 version = "0.2.3"
-source = "git+https://github.com/Mars7x/Skaera?tag=v0.2.3#de1c4c3cadb37a3de32efc5e547faee0c71ea5ea"
+source = "git+https://github.com/Mars7x/Skaera?tag=v0.2.3#bc8fa1e64b217bced8243873b6a0dd7270c406d3"
 dependencies = [
  "futures-lite",
- "zbus 5.12.0",
+ "zbus 5.19.1",
 ]
 
 [[package]]
 name = "skaera-render"
 version = "0.2.3"
-source = "git+https://github.com/Mars7x/Skaera?tag=v0.2.3#de1c4c3cadb37a3de32efc5e547faee0c71ea5ea"
+source = "git+https://github.com/Mars7x/Skaera?tag=v0.2.3#bc8fa1e64b217bced8243873b6a0dd7270c406d3"
 dependencies = [
  "anyhow",
  "blade-graphics",
@@ -3242,7 +3229,7 @@ dependencies = [
 [[package]]
 name = "skaera-wayland"
 version = "0.2.3"
-source = "git+https://github.com/Mars7x/Skaera?tag=v0.2.3#de1c4c3cadb37a3de32efc5e547faee0c71ea5ea"
+source = "git+https://github.com/Mars7x/Skaera?tag=v0.2.3#bc8fa1e64b217bced8243873b6a0dd7270c406d3"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -3273,7 +3260,7 @@ dependencies = [
 [[package]]
 name = "skaera-widgets"
 version = "0.2.3"
-source = "git+https://github.com/Mars7x/Skaera?tag=v0.2.3#de1c4c3cadb37a3de32efc5e547faee0c71ea5ea"
+source = "git+https://github.com/Mars7x/Skaera?tag=v0.2.3#bc8fa1e64b217bced8243873b6a0dd7270c406d3"
 dependencies = [
  "futures-lite",
  "jiff",
@@ -3446,7 +3433,7 @@ dependencies = [
 [[package]]
 name = "taffy"
 version = "0.9.0"
-source = "git+https://github.com/Mars7x/Skaera?tag=v0.2.3#de1c4c3cadb37a3de32efc5e547faee0c71ea5ea"
+source = "git+https://github.com/Mars7x/Skaera?tag=v0.2.3#bc8fa1e64b217bced8243873b6a0dd7270c406d3"
 dependencies = [
  "arrayvec",
  "grid",
@@ -3603,7 +3590,7 @@ dependencies = [
  "indexmap",
  "toml_datetime",
  "toml_parser",
- "winnow 1.0.5",
+ "winnow",
 ]
 
 [[package]]
@@ -3612,7 +3599,7 @@ version = "1.1.7+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0bb28d6e049a9766c3bd91a8326e6179f5b132dec87906bb97018ef7a2f3431a"
 dependencies = [
- "winnow 1.0.5",
+ "winnow",
 ]
 
 [[package]]
@@ -4229,15 +4216,6 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 
 [[package]]
 name = "winnow"
-version = "0.7.13"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "21a0236b59786fed61e2a80582dd500fe61f18b5dca67a4a067d0bc9039339cf"
-dependencies = [
- "memchr",
-]
-
-[[package]]
-name = "winnow"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
@@ -4271,9 +4249,9 @@ checksum = "e01738255b5a16e78bbb83e7fbba0a1e7dd506905cfc53f4622d89015a03fbb5"
 
 [[package]]
 name = "zbus"
-version = "5.12.0"
+version = "5.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b622b18155f7a93d1cd2dc8c01d2d6a44e08fb9ebb7b3f9e6ed101488bad6c91"
+checksum = "2da099b19fd41254aef284ef9072100ec53f8f456bad64bd819155c333253b0b"
 dependencies = [
  "async-broadcast",
  "async-executor",
@@ -4289,25 +4267,26 @@ dependencies = [
  "futures-core",
  "futures-lite",
  "hex",
- "nix",
+ "libc",
  "ordered-stream",
+ "rustix",
  "serde",
  "serde_repr",
  "tracing",
  "uds_windows",
  "uuid",
  "windows-sys 0.61.2",
- "winnow 0.7.13",
- "zbus_macros 5.12.0",
+ "winnow",
+ "zbus_macros 5.19.2",
  "zbus_names",
  "zvariant",
 ]
 
 [[package]]
 name = "zbus"
-version = "6.8.0"
+version = "6.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9aefdaeb64fd23280fd64bb0a13426ee68489806517c05b2702156b0c7199882"
+checksum = "e4adc72f1c326825fe21d3f56b348c70f0c300910f33154204b9b661f0803142"
 dependencies = [
  "async-trait",
  "bitflags 2.13.2",
@@ -4323,8 +4302,8 @@ dependencies = [
  "uds_windows",
  "uuid",
  "windows-sys 0.101.0",
- "winnow 1.0.5",
- "zbus_macros 6.8.0",
+ "winnow",
+ "zbus_macros 6.9.0",
  "zbus_utils",
  "zcheapstr",
  "zocket",
@@ -4358,24 +4337,24 @@ dependencies = [
 
 [[package]]
 name = "zbus_macros"
-version = "5.12.0"
+version = "5.19.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1cdb94821ca8a87ca9c298b5d1cbd80e2a8b67115d99f6e4551ac49e42b6a314"
+checksum = "c7c03dd632319a517712c52b4839b3ea69b4fe702dc4d695886db808dc5307bd"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
  "quote",
- "syn 2.0.106",
+ "syn 3.0.10",
  "zbus_names",
  "zvariant",
- "zvariant_utils 3.2.1",
+ "zvariant_utils",
 ]
 
 [[package]]
 name = "zbus_macros"
-version = "6.8.0"
+version = "6.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1dfa059ddc1df07102fa4990cce0fa04b784ed11da0633e4ef77b0fdf088b9e8"
+checksum = "20a1d9475002d1c9c4384c132dc115c530a26780472885d271202e1c7366e375"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4390,7 +4369,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "812a12be4ead7a59e18ea8f047d08add0066b73bc62fc1467066a2472ae088dd"
 dependencies = [
  "serde",
- "winnow 1.0.5",
+ "winnow",
  "zvariant",
 ]
 
@@ -4404,7 +4383,7 @@ dependencies = [
  "quote",
  "serde",
  "syn 3.0.10",
- "winnow 1.0.5",
+ "winnow",
 ]
 
 [[package]]
@@ -4414,7 +4393,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d1586c021a01ca0a9216dcd874e546382e156a5cbab5fab6cb5f10087e22682a"
 dependencies = [
  "serde",
- "winnow 1.0.5",
+ "winnow",
  "zbus_names",
  "zvariant",
 ]
@@ -4483,7 +4462,7 @@ dependencies = [
  "endi",
  "serde",
  "serde_bytes",
- "winnow 1.0.5",
+ "winnow",
  "zbus_utils",
  "zcheapstr",
  "zgvariant_derive",
@@ -4572,10 +4551,10 @@ dependencies = [
  "endi",
  "enumflags2",
  "serde",
- "winnow 1.0.5",
+ "winnow",
  "zcheapstr",
  "zvariant_derive",
- "zvariant_utils 4.2.0",
+ "zvariant_utils",
 ]
 
 [[package]]
@@ -4588,20 +4567,7 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
- "zvariant_utils 4.2.0",
-]
-
-[[package]]
-name = "zvariant_utils"
-version = "3.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c6949d142f89f6916deca2232cf26a8afacf2b9fdc35ce766105e104478be599"
-dependencies = [
- "proc-macro2",
- "quote",
- "serde",
- "syn 2.0.106",
- "winnow 0.7.13",
+ "zvariant_utils",
 ]
 
 [[package]]
@@ -4614,5 +4580,5 @@ dependencies = [
  "quote",
  "serde",
  "syn 3.0.10",
- "winnow 1.0.5",
+ "winnow",
 ]

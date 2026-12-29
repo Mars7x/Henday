@@ -2,19 +2,6 @@
 
 What changed in Henday, newest first.
 
-## Unreleased
-
-### Fixed
-
-- A calendar file can no longer stop Henday or its syncing with an event of endless length, parts nested thousands deep, or a rule that repeats every second since long ago
-- A series whose rule ends before it starts shows its first day. It showed nowhere.
-- A series that ended before 2000 repeats. It was read as one event.
-- One iCloud calendar that can’t be read no longer keeps the others from syncing
-- Signing in again with another address still works after Henday is opened again
-- The password leaves the sign-in form once you’re signed in
-- After the computer sleeps, only reminders from the last ten minutes show, not all that were missed
-- Your calendar’s folder can be read by you alone
-
 ## 2026.12.29
 
 ### Added
@@ -31,6 +18,15 @@ What changed in Henday, newest first.
 
 ### Fixed
 
+- Two windows can no longer write over each other’s calendars. Close the first before opening another.
+- A calendar file can no longer stop Henday or its syncing with an event of endless length, parts nested thousands deep, or a rule that repeats every second since long ago
+- A series whose rule ends before it starts shows its first day. It showed nowhere.
+- A series that ended before 2000 repeats. It was read as one event.
+- One iCloud calendar that can’t be read no longer keeps the others from syncing
+- Signing in again with another address still works after Henday is opened again
+- The password leaves the sign-in form once you’re signed in
+- After the computer sleeps, only reminders from the last ten minutes show, not all that were missed
+- Your calendar’s folder can be read by you alone
 - Search opens and closes smoothly
 - The number of a day no longer blinks as you swipe to another
 - Tapping between tabs quickly shows one highlight, not several
