@@ -207,19 +207,19 @@ impl Diary {
                 true => "Calendars",
                 false => "Calendars, with invitations to answer",
             };
-            let button = round(Button::new("calendars"), phone)
+            let button = Button::new("calendars")
+                .floating()
                 .size(ButtonSize::Icon)
                 .icon("calendars")
                 .label(label)
                 .on_click(Self::on(cx, |diary, _| diary.show_dialog(Open::Calendars)))
-                .build(style);
+                .build(page);
             let button = self
                 .ring
                 .control(button, "calendars".into(), radius::PILL, cx);
-            // Over the pill, whose edge would go across it.
             let marked = div()
                 .relative()
-                .child(ButtonPill::new("calendars-pill").button(button).build(page))
+                .child(button)
                 .when(!self.waiting.is_empty(), |button| {
                     let mark = div().size(px(8.)).rounded_full().bg(style.accent);
                     button.child(mark.absolute().top(px(2.)).right(px(2.)))

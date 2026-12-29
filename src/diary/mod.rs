@@ -292,6 +292,7 @@ pub struct Diary {
     settings: Settings,
     settings_page: Page,
     settings_scroll: ScrollHandle,
+    settings_bar: ScrollBar,
     /// The reader's zone.
     here: TimeZone,
     sources: Vec<Source>,
@@ -524,6 +525,7 @@ impl Diary {
             settings: Settings::default(),
             settings_page: Page::General,
             settings_scroll: ScrollHandle::new(),
+            settings_bar: ScrollBar::default(),
             here,
             sources: Vec::new(),
             reach: (today, today),

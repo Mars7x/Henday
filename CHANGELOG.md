@@ -4,7 +4,20 @@ What changed in Henday, newest first.
 
 ## Unreleased
 
+### Added
+
+- About has What's new, and a way to report a problem
+
+### Changed
+
+- A pill with one button in it, such as Today, darkens and shrinks whole. Pushed past an
+  edge, a pill stretches and springs back.
+- An event's sheet on a phone has no Close button, as no other sheet does: swipe it down
+
 ### Fixed
+
+- Settings has a scrollbar where it's longer than the window
+- The count of invitations is grey like any other, and in line with the calendars
 
 - Going back to the tab just left always slides the highlight there. It could jump.
 - The scrollbar stops above the pill at the foot of a phone. It faded away under it.

@@ -202,18 +202,14 @@ impl Diary {
         let row = ActionRow::new("Invitations")
             .id("invitations")
             .inset(true)
-            .suffix(
-                // Something to do, not only a count.
-                Badge::new(count)
-                    .build(style)
-                    .bg(style.accent)
-                    .text_color(style.on_accent),
-            )
+            .suffix(Badge::new(count).build(style))
             .on_click(Self::on(cx, |diary, _| {
                 diary.close_colours();
                 diary.show_dialog(Open::Invitations);
             }))
             .build(style)
+            // In line with the calendars under it.
+            .px(px(space::M))
             .aria_label(match count {
                 1 => "Invitations, 1 to answer".to_owned(),
                 many => format!("Invitations, {many} to answer"),

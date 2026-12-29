@@ -10,7 +10,9 @@ use skaera::widgets::preferences::dialog::{self, PageTab};
 use skaera::widgets::{
     ComboRow, MenuItem, PreferencesDialog, PreferencesGroup, PreferencesPage, Style, SwitchRow,
 };
-use skaera::{AnyElement, App, Context, SharedString, Stateful, Window, point, prelude::*, px};
+use skaera::{
+    AnyElement, App, Context, SharedString, Stateful, Window, div, point, prelude::*, px,
+};
 use std::rc::Rc;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -266,7 +268,17 @@ impl Diary {
             .focus_ring(&self.ring)
             .palette(style)
             .phase(phase)
-            .content(self.turned(page.build(style).size_full()))
+            .content(
+                div()
+                    .size_full()
+                    .relative()
+                    .child(self.turned(page.build(style).size_full()))
+                    .children(self.settings_bar.overlay(
+                        self.settings_scroll.clone(),
+                        "settings-scrollbar",
+                        style,
+                    )),
+            )
             .on_page(Self::on(cx, |diary, &at: &usize| {
                 diary.turn_to(PAGES[at].0);
             }))

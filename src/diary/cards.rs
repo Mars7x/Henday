@@ -10,7 +10,7 @@ use crate::entries::{
     unit_words, zones,
 };
 use henday_core::{MonthDay, Often, Scope, Unit};
-use skaera::widgets::about::{CreditGroup, system_details};
+use skaera::widgets::about::{CreditGroup, recent_changes, system_details};
 use skaera::widgets::calendar::DateTime;
 use skaera::widgets::icons::icon;
 use skaera::widgets::menu::Align;
@@ -345,7 +345,6 @@ impl Diary {
             });
         Dialog::new("event-sheet")
             .title("Event")
-            .cancel("Close")
             .when(source.writable && !entry.locked, |sheet| {
                 sheet
                     .action("edit", "Edit", ResponseAppearance::Default)
@@ -618,6 +617,8 @@ impl Diary {
                 .version(env!("CARGO_PKG_VERSION"))
                 .tagline("A calendar")
                 .developer("Mars7x (Andrew Slaiman)")
+                .release_notes(recent_changes(include_str!("../../CHANGELOG.md"), 8, 1))
+                .report_problems_at("https://github.com/Mars7x/Henday/issues")
                 .system_details(system_details(
                     concat!("Henday ", env!("CARGO_PKG_VERSION")),
                     window,
