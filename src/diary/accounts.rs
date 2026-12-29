@@ -128,15 +128,21 @@ impl Diary {
         let known = |diary: &Diary, id| diary.book.accounts.iter().any(|one| one.id == id);
         match heard {
             Heard::SignedIn(account) => {
-                if !known(self, account.id.clone()) {
+                let accounts = &mut self.book.accounts;
+                if let Some(known) = accounts.iter_mut().find(|one| one.id == account.id) {
+                    // Signed in again, it may be with another address.
+                    if known.user != account.user {
+                        known.user = account.user;
+                        self.synced(Vec::new(), None);
+                    }
+                } else {
                     self.book.accounts.push(account);
                     // Just connected, it's to be seen.
                     self.set(|settings| settings.hide(Group::ICloud, false));
                     self.synced(Vec::new(), None);
                 }
-                if let Some(form) = &mut self.online.form {
-                    form.busy = false;
-                }
+                // The password isn't kept in a field nobody sees.
+                self.online.form = None;
                 self.online.state = Some(State::Syncing);
                 if self.open == Some(Open::SignIn) {
                     self.show_sources(window, cx);

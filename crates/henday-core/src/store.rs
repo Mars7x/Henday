@@ -44,6 +44,14 @@ impl Store {
                 folder: folder.to_owned(),
                 source,
             })?;
+            // Events, guests and notes are nobody else's on this computer.
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let own = std::fs::Permissions::from_mode(0o700);
+                // A folder that can't be closed is still one to keep them in.
+                let _ = std::fs::set_permissions(folder, own);
+            }
         }
         let database = Connection::open(path)?;
         // Written through before a change counts as kept.

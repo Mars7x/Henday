@@ -318,10 +318,14 @@ impl<S: Secrets, C: Fn(&str, &Password) -> Client> Online<S, C> {
     ) -> Result<Signed, Problem> {
         let client = (self.connect)(&user, password);
         client.calendars()?;
-        let account = account.unwrap_or_else(|| Account {
-            id: AccountId::new(),
-            user,
-        });
+        // Signed in again, it may be with another address.
+        let account = match account {
+            Some(account) => Account { user, ..account },
+            None => Account {
+                id: AccountId::new(),
+                user,
+            },
+        };
         self.secrets.keep(&account.id, password)?;
         Ok(Signed::new(account, Some(client)))
     }
@@ -412,7 +416,20 @@ impl<S: Secrets, C: Fn(&str, &Password) -> Client> Online<S, C> {
             let calendar = id(one.path());
             let mut progress = self.progress.get(&calendar).cloned().unwrap_or_default();
             let before = progress.clone();
-            let changes = client.changes(one, &calendar, &mut progress)?;
+            // One that can't be read doesn't keep the rest from being.
+            let changes = match client.changes(one, &calendar, &mut progress) {
+                Ok(changes) => changes,
+                Err(error) => {
+                    let all = matches!(error, Error::Offline(_) | Error::SignedOut);
+                    if sent.is_ok() {
+                        sent = Err(error.into());
+                    }
+                    if all {
+                        break;
+                    }
+                    continue;
+                }
+            };
             if progress == before {
                 continue;
             }

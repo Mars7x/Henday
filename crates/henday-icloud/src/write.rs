@@ -47,6 +47,9 @@ pub(crate) fn value(line: &str) -> &str {
     colon.map_or("", |at| &line[at + 1..])
 }
 
+/// How deep parts may be nested: a calendar, an event and its alarm are three.
+const DEEPEST: usize = 16;
+
 impl Part {
     /// The calendar in `text`.
     pub fn parse(text: &str) -> Result<Part, Unwritable> {
@@ -56,6 +59,11 @@ impl Part {
     }
 
     /// Every calendar in `text`, which is one or more.
+    ///
+    /// # Errors
+    ///
+    /// When it isn't calendars, or its parts are nested deeper than any
+    /// calendar's are.
     pub fn parse_all(text: &str) -> Result<Vec<Part>, Unwritable> {
         let mut lines: Vec<String> = Vec::new();
         for line in text.split('\n') {
@@ -72,6 +80,11 @@ impl Part {
                 is_it.then(|| value(&line).trim().to_uppercase())
             };
             if let Some(name) = named("BEGIN") {
+                // Parts are written, copied and dropped one inside another,
+                // so a file nested without end would run the stack out.
+                if open.len() > DEEPEST {
+                    return Err(Unwritable);
+                }
                 let holds = Vec::new();
                 open.push(Part { name, holds });
             } else if let Some(name) = named("END") {
@@ -300,7 +313,7 @@ impl Part {
         self.set(format!("LAST-MODIFIED:{at}"));
         let count = self.line("SEQUENCE").map(|line| value(line).trim());
         let count = count.and_then(|count| count.parse::<u32>().ok());
-        self.set(format!("SEQUENCE:{}", count.map_or(0, |count| count + 1)));
+        self.set(format!("SEQUENCE:{}", count.map_or(0, |count| count.saturating_add(1))));
     }
 }
 
@@ -584,6 +597,17 @@ fn says(event: &Event) -> (Details, bool, Vec<(DateTime, Option<Details>)>) {
 mod tests {
     use super::*;
     use henday_core::CalendarId;
+
+    #[test]
+    fn a_file_nested_without_end_is_refused() {
+        let deep = 200_000;
+        let text = format!(
+            "BEGIN:VCALENDAR\nBEGIN:VEVENT\n{}{}END:VEVENT\nEND:VCALENDAR\n",
+            "BEGIN:A\n".repeat(deep),
+            "END:A\n".repeat(deep)
+        );
+        assert!(Part::parse_all(&text).is_err());
+    }
 
     const NOW: &str = "2026-12-21T12:00:00Z";
 

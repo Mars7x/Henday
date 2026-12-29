@@ -219,8 +219,10 @@ impl Reader<'_> {
         let start = start.ok_or(Unreadable::NoStart)?;
         let end = self.time(part, &ICalendarProperty::Dtend);
         let long = part.property(&ICalendarProperty::Duration);
+        // No event is longer than this, and a span can't be told of much more.
+        const LONGEST: i64 = 100 * 366 * 86_400;
         let long = long.and_then(|long| match long.values.first() {
-            Some(ICalendarValue::Duration(long)) => Some(long.as_seconds()),
+            Some(ICalendarValue::Duration(long)) => Some(long.as_seconds().clamp(0, LONGEST)),
             _ => None,
         });
         Ok(match start {
@@ -458,6 +460,9 @@ mod tests {
         let trip = days(&format!("{start}DTEND;VALUE=DATE:20261227\n"));
         assert_eq!(trip.when, whole(24, 26));
         assert_eq!(days(&format!("{start}DURATION:P2D\n")).when, whole(24, 25));
+        // Longer than a span can be told of, it's still read.
+        let endless = days(&format!("{start}DURATION:P4000000W\n"));
+        assert!(matches!(endless.when, When::AllDay { first, .. } if first == date(2026, 12, 24)));
         // Nine the day before, as Apple says it: a day before nine that day.
         let alarm = "BEGIN:VALARM\nACTION:AUDIO\nTRIGGER:-PT15H\nEND:VALARM\n";
         let day = days(&format!("{start}{alarm}"));

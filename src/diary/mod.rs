@@ -71,6 +71,10 @@ const NEAR: i32 = 100;
 /// How many days ahead iOS is given reminders for: more than it has room for, mostly.
 #[cfg(target_os = "ios")]
 const REMINDED: i32 = 60;
+/// How long ago a reminder may have been due and still be shown, so that a
+/// computer that slept for a week doesn't show the week's at once.
+#[cfg(target_os = "linux")]
+const MISSED: i64 = 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum View {
@@ -673,6 +677,8 @@ impl Diary {
                     diary.waiting = diary.waiting_now();
                     #[cfg(target_os = "linux")]
                     {
+                        // Not all that were missed while asleep, at once.
+                        let since = since.max(now.saturating_sub(jiff::Span::new().minutes(MISSED)));
                         let due = diary.due(&diary.entries, since, now);
                         if !due.is_empty() && !moved {
                             cx.background_executor()

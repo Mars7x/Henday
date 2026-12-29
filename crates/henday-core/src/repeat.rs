@@ -208,9 +208,18 @@ impl Repeat {
     pub fn new(rule: &str) -> Result<Self, RepeatError> {
         let rule = rule.trim();
         let repeat = Repeat(rule.strip_prefix("RRULE:").unwrap_or(rule).to_uppercase());
-        // Any start will do to find out.
+        // Any start will do to find out. Not its end, though, which may be
+        // before this start: that's only read.
         let start = Date::constant(2000, 1, 1).at(0, 0, 0, 0);
-        repeat.set(start, &TimeZone::UTC)?;
+        repeat.without("UNTIL").set(start, &TimeZone::UTC)?;
+        if let Some(until) = repeat.until()
+            && until_by_clock(until, &TimeZone::UTC).is_none()
+        {
+            return Err(RepeatError {
+                why: format!("“{until}” isn’t a day or a time"),
+                rule: repeat.0,
+            });
+        }
         Ok(repeat)
     }
 
@@ -408,12 +417,53 @@ impl Repeat {
         from: DateTime,
         to: DateTime,
     ) -> Vec<DateTime> {
-        let Ok(set) = self.set(start, zone) else {
-            return Vec::new();
+        // The first is there whatever the rule says, as a rule that ends
+        // before it starts would otherwise leave an event nobody can reach.
+        let first = || Vec::from_iter((from..=to).contains(&start).then_some(start));
+        let Some((rule, near)) = self.near(start, from) else {
+            return first();
+        };
+        let Ok(set) = rule.set(near, zone) else {
+            return first();
         };
         let found = set.after(as_utc(from)).before(as_utc(to)).all(MOST);
         let found = found.dates.into_iter().filter_map(|at| from_utc(&at));
         found.filter(|at| (from..=to).contains(at)).collect()
+    }
+
+    /// The rule and a start for working out what's from `from` on. They're
+    /// as given, but for a rule by the hour or less that began long before:
+    /// the crate walks every time since the start, which for one a second
+    /// since 1970 is billions. Such a rule is stepped forward by whole
+    /// intervals. None when that can't be done, or when all it counts are
+    /// over.
+    fn near(&self, start: DateTime, from: DateTime) -> Option<(Repeat, DateTime)> {
+        let unit: i64 = match self.part("FREQ") {
+            Some("SECONDLY") => 1,
+            Some("MINUTELY") => 60,
+            Some("HOURLY") => 3600,
+            _ => return Some((self.clone(), start)),
+        };
+        let interval = self.part("INTERVAL").and_then(|each| each.parse().ok());
+        let step = unit.saturating_mul(interval.unwrap_or(1_i64).max(1));
+        let gone = from.duration_since(start).as_secs() / step;
+        if gone <= 0 {
+            return Some((self.clone(), start));
+        }
+        let count = self.part("COUNT").and_then(|count| count.parse::<i64>().ok());
+        // Which of them a count or a place in a set means depends on all
+        // that came before.
+        let plain = |part: &str| ["FREQ", "INTERVAL", "COUNT", "UNTIL", "WKST"].contains(&part);
+        let plain = self.0.split(';').all(|part| plain(part.split('=').next().unwrap_or("")));
+        if self.part("BYSETPOS").is_some() || (count.is_some() && !plain) {
+            return None;
+        }
+        let near = start.checked_add(jiff::SignedDuration::from_secs(gone * step)).ok()?;
+        match count {
+            Some(count) if count <= gone => None,
+            Some(count) => Some((self.with("COUNT", &(count - gone).to_string()), near)),
+            None => Some((self.clone(), near)),
+        }
     }
 
     /// The rule for the crate, from `start`: every time by the event's clock.
@@ -488,6 +538,37 @@ mod tests {
         let repeat = Repeat::new(rule).unwrap();
         assert_eq!((repeat.rule(), repeat.plain()), (rule, None));
         assert!(repeat.sets_days());
+    }
+
+    #[test]
+    fn a_rule_by_the_second_from_long_ago_is_worked_out_at_once() {
+        let start = Date::constant(1970, 1, 1).at(0, 0, 7, 0);
+        let from = Date::constant(2026, 12, 29).at(12, 0, 0, 0);
+        let to = from.saturating_add(30.seconds());
+        let each = Repeat::new("FREQ=SECONDLY;INTERVAL=10").unwrap();
+        let found = each.between(start, &TimeZone::UTC, from, to);
+        // In step with its start, seven seconds past.
+        let at = |second| Date::constant(2026, 12, 29).at(12, 0, second, 0);
+        assert_eq!(found, [at(7), at(17), at(27)]);
+        // Those it counts are over long before.
+        let few = Repeat::new("FREQ=MINUTELY;COUNT=5").unwrap();
+        assert_eq!(few.between(start, &TimeZone::UTC, from, to), []);
+        let last = few.between(start, &TimeZone::UTC, start, start.saturating_add(1.hour()));
+        assert_eq!(last.len(), 5);
+        // Counted from part way, as many are left as there were.
+        let later = start.saturating_add(3.minutes());
+        let rest = few.between(start, &TimeZone::UTC, later, later.saturating_add(1.hour()));
+        assert_eq!(rest.len(), 2);
+    }
+
+    #[test]
+    fn a_rule_that_ends_before_it_starts_still_has_its_first() {
+        let start = Date::constant(2026, 12, 29).at(9, 0, 0, 0);
+        let rule = Repeat::new("FREQ=WEEKLY;UNTIL=20261201T090000Z").unwrap();
+        let found = rule.between(start, &TimeZone::UTC, start, start.saturating_add(30.days()));
+        assert_eq!(found, [start]);
+        // One that ended before 2000 is a rule all the same.
+        assert!(Repeat::new("FREQ=WEEKLY;UNTIL=19991231").is_ok());
     }
 
     #[test]
