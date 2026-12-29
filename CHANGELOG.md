@@ -18,6 +18,9 @@ What changed in Henday, newest first.
 
 ### Fixed
 
+- On a touchscreen the scrollbar widens as soon as you touch it. You can drag it
+  straight away, with one pulse when you take hold.
+
 - The small calendar in the sidebar finishes turning when you swipe into another month
 - Two windows can no longer write over each other’s calendars. Opening a calendar file on Linux brings it to the window you have open.
 - Henday waits for your last changes to be saved before closing. If it can’t save, it stays open, keeps the offer to continue a draft and tries again.
