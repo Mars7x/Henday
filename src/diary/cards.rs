@@ -627,7 +627,7 @@ impl Diary {
                 .credits([
                     CreditGroup::new(
                         "Interface and graphics",
-                        ["Skaera, started from Zed's GPUI"],
+                        ["Skaera, started from Zed’s GPUI"],
                     ),
                     CreditGroup::new("Dates and time zones", ["Jiff"]),
                     CreditGroup::new("Passwords in the keyring", ["oo7"]),
