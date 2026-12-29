@@ -63,8 +63,8 @@ skaera = { path = "../skaera/crates/skaera" }
 
 ### Releasing
 
-A pushed tag such as `v2026.12.27` builds both downloads on GitHub and publishes them.
-Skaera's `scripts/release-notes.py` writes the page, from the release's entry in
+A pushed tag such as `v2026.12.27` builds both Flatpaks and the iPhone's `.ipa` on GitHub and
+publishes them. Skaera's `tools/release-notes` writes the page, from the release's entry in
 `CHANGELOG.md`: a first paragraph that sums it up, then `### Added`, `### Changed`,
 `### Removed` and `### Fixed`, `### Moving to this release` and `### Known problems`.
 Anything under another heading stays in the changelog. There's no release if the entry has
@@ -81,8 +81,8 @@ nothing new.
 | `src/settings.rs` | The choices in Settings |
 | `src/keep.rs` | Saving, on a thread of its own. Nothing else touches the disk. |
 | `src/online.rs` | Syncing, on another thread. Nothing else uses the network. |
-| `src/secrets.rs` | The password, in the desktop's keyring |
-| `src/reminders.rs` | Alerts, as desktop notifications |
+| `src/secrets.rs` | The password, in the desktop's keyring or iOS's Keychain |
+| `src/reminders.rs` | Alerts, as notifications. iOS is given them ahead of time |
 
 Another online calendar would be a crate beside `henday-icloud`. The core
 doesn't know which one an event came from.

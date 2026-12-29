@@ -4,12 +4,12 @@
 
 <h1 align="center">Henday</h1>
 
-<p align="center">A calendar for Linux.</p>
+<p align="center">A calendar for Linux and iPhones.</p>
 
 ![Henday showing a week of events](docs/images/henday.png)
 
-Henday shows your iCloud calendars and ones kept on your computer, side by
-side. It fits a desktop, a laptop or a phone-sized screen.
+Henday shows your iCloud calendars and ones kept on your computer or phone, side by
+side. It fits a desktop, a laptop or a phone.
 
 Henday is written in Rust with the [Skaera](https://github.com/Mars7x/Skaera)
 toolkit, and runs on Linux with Wayland and on iPhones.
@@ -28,6 +28,8 @@ toolkit, and runs on Linux with Wayland and on iPhones.
 - Importing and exporting calendar files (`.ics`)
 
 ## Install
+
+### On Linux
 
 You need:
 

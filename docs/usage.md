@@ -72,8 +72,8 @@ at your local time, and stays at 09:00 in Paris when the clocks change.
 
 ### Alerts
 
-An alert is a notification from your desktop. Alerts come only while Henday is
-open.
+An alert is a notification. On a computer, alerts come only while Henday is open. An iPhone
+gives them by itself.
 
 ## Calendars
 
@@ -181,10 +181,11 @@ Swipe a sheet down to close it.
 
 ## Files and privacy
 
-- Everything Henday keeps is in `~/.var/app/io.github.Mars7x.Henday/`.
-- Your iCloud password is kept in your desktop's keyring, and sent only to
-  Apple.
-- Henday can use the network, the screen and the graphics card. It asks your
+- Everything Henday keeps is in `~/.var/app/io.github.Mars7x.Henday/`, or in the app on an
+  iPhone.
+- Your iCloud password is kept in your desktop's keyring, or the iPhone's Keychain, and sent
+  only to Apple.
+- On a computer Henday can use the network, the screen and the graphics card. It asks your
   desktop for files, notifications and the keyring.
 
 ## Known limits
