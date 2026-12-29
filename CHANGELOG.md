@@ -2,6 +2,17 @@
 
 What changed in Henday, newest first.
 
+## Unreleased
+
+### Added
+
+- On an iPhone, buttons, tabs, switches, sliders and wheels are felt as you use them
+
+### Fixed
+
+- Search opens smoothly, without a stop as the keyboard comes up
+- Tapping between tabs quickly shows one highlight, not several
+
 ## 2026.12.29
 
 ### Added
