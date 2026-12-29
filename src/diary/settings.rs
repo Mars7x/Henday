@@ -272,7 +272,7 @@ impl Diary {
                 div()
                     .size_full()
                     .relative()
-                    .child(self.turned(page.build(style).size_full()))
+                    .child(page.build(style).size_full())
                     .children(self.settings_bar.overlay(
                         self.settings_scroll.clone(),
                         "settings-scrollbar",

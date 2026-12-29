@@ -5761,7 +5761,8 @@
     {
         "type": "git",
         "url": "https://github.com/Mars7x/Skaera",
-        "commit": "4aaf18f5bde1a8465417f082962e92a39619d46f",
+        "tag": "v0.2.3",
+        "commit": "de1c4c3cadb37a3de32efc5e547faee0c71ea5ea",
         "dest": "cargo/skaera"
     },
     {
@@ -5774,7 +5775,7 @@
     },
     {
         "type": "inline",
-        "contents": "[source.vendored-sources]\ndirectory = \"cargo/vendor\"\n\n[source.crates-io]\nreplace-with = \"vendored-sources\"\n\n[source.\"git+https://github.com/Mars7x/Skaera?rev=4aaf18f5bde1a8465417f082962e92a39619d46f\"]\ngit = \"https://github.com/Mars7x/Skaera\"\nrev = \"4aaf18f5bde1a8465417f082962e92a39619d46f\"\nreplace-with = \"skaera\"\n\n[source.skaera]\ndirectory = \"cargo/skaera/crates\"\n",
+        "contents": "[source.vendored-sources]\ndirectory = \"cargo/vendor\"\n\n[source.crates-io]\nreplace-with = \"vendored-sources\"\n\n[source.\"git+https://github.com/Mars7x/Skaera?tag=v0.2.3\"]\ngit = \"https://github.com/Mars7x/Skaera\"\ntag = \"v0.2.3\"\nreplace-with = \"skaera\"\n\n[source.skaera]\ndirectory = \"cargo/skaera/crates\"\n",
         "dest": "cargo",
         "dest-filename": "config"
     }

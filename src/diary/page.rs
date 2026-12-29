@@ -1097,7 +1097,10 @@ impl Diary {
             View::Week => section(self.hours(room, self.events(), style, window, cx)),
             View::Month => section(self.month(self.events(), phone, style, window, cx)),
         };
+        // What the bar gives back and what the rows then take: the view is laid out once for it.
+        let making = motion::Room::default();
         let bar = SearchBar::new("search-bar", self.searching)
+            .making_room(&making)
             .entry(SearchEntry::new("search", self.search.clone()).build(style, cx));
         let steps = (phone && !found).then(|| {
             let of = self.month_shown();
@@ -1147,7 +1150,7 @@ impl Diary {
         // What's the same in one view as in the next is over them, and stays still.
         let lettered = phone && !found && self.view != View::Agenda;
         let letters = lettered.then(|| Calendar::weekday_letters(self.starts(), style));
-        let over = OpeningRows::new("over-view");
+        let over = OpeningRows::new("over-view").making_room(&making);
         let over = match steps {
             Some(steps) => over.row("steps", steps),
             None => over,
@@ -1196,7 +1199,7 @@ impl Diary {
                     .focus_ring(&self.ring),
             )
             .child(div().flex_none().child(over))
-            .child(div().flex_1().min_h_0().child(view));
+            .child(div().flex_1().min_h_0().child(motion::steady(&making, view)));
         // A phone's page is laid out another way: it fades in over the other.
         let content = motion::crossfade("room-comes", phone, style.main, content);
         let events = NavigationPage::new("events", self.title(room))

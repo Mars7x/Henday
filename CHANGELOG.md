@@ -2,31 +2,25 @@
 
 What changed in Henday, newest first.
 
-## Unreleased
-
-### Added
-
-- On an iPhone, buttons, tabs, switches, sliders and wheels are felt as you use them
-
-### Fixed
-
-- Search opens smoothly, without a stop as the keyboard comes up
-- Tapping between tabs quickly shows one highlight, not several
-
 ## 2026.12.29
 
 ### Added
 
+- On an iPhone, buttons, tabs, days, switches, sliders and wheels are felt as you use them
 - About has What’s new, and a way to report a problem
 
 ### Changed
 
+- The pages of Settings slide past each other as you change tabs
 - A pill with one button in it, such as Today, darkens and shrinks whole. Pushed past an
   edge, a pill stretches and springs back.
 - An event’s sheet on a phone has no Close button, as no other sheet does: swipe it down
 
 ### Fixed
 
+- Search opens and closes smoothly
+- The number of a day no longer blinks as you swipe to another
+- Tapping between tabs quickly shows one highlight, not several
 - Settings has a scrollbar where it’s longer than the window
 - The count of invitations is grey like any other, and in line with the calendars
 - Going back to the tab just left always slides the highlight there. It could jump.
