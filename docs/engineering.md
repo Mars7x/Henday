@@ -43,14 +43,17 @@ committed, and Skaera at the release `Cargo.toml` names. It builds offline, so r
 this after `Cargo.lock` changes:
 
 ```sh
-python3 scripts/sync-cargo-sources.py
+flatpak-sources
 ```
+
+It's a tool of Skaera's. Install it with
+`cargo install --git https://github.com/Mars7x/Skaera flatpak-sources`.
 
 ### Skaera
 
 Henday uses a release of [Skaera](https://github.com/Mars7x/Skaera), its UI toolkit.
-To move to a newer one, change the tag in `Cargo.toml`, twice, run `cargo check`, then the line
-above.
+To move to a newer one, change the tag in `Cargo.toml`, twice, run `cargo check`, then
+`flatpak-sources`.
 
 To try a change to Skaera here before it's released, add this to the end of
 `Cargo.toml`, with Skaera checked out beside this repository. Don't commit it, or the
