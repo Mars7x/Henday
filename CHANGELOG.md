@@ -18,6 +18,9 @@ What changed in Henday, newest first.
 
 ### Fixed
 
+- Location and Notes scroll into view above the iPhone keyboard. Typing can show up sooner.
+- The faintest dates at either end of a wheel are no longer cut off.
+
 - On a touchscreen the scrollbar widens as soon as you touch it. You can drag it
   straight away, with one pulse when you take hold.
 
