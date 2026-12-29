@@ -562,7 +562,7 @@ impl Diary {
         style: &Style,
         cx: &mut Context<Self>,
     ) -> Div {
-        if self.types_on_screen {
+        if self.touched {
             let (id, says, which) = match end {
                 false => ("set-from", "Starts at", Picking::From),
                 true => ("set-to", "Ends at", Picking::To),

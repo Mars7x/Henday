@@ -406,6 +406,8 @@ pub struct Diary {
     /// Whether the keyboard's on the screen. It comes up only when a field is tapped, and a
     /// time is turned to rather than typed.
     types_on_screen: bool,
+    /// Whether a finger was used last: times are turned to on wheels rather than typed.
+    touched: bool,
     ring: Ring,
 }
 
@@ -586,6 +588,7 @@ impl Diary {
             far: CalendarWheels::default(),
             wheels: TimeWheelState::default(),
             types_on_screen: false,
+            touched: false,
             ring,
         };
         if matches!(diary.kept, Kept::Sample) {

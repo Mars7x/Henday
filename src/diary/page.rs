@@ -1200,6 +1200,7 @@ impl Render for Diary {
         let phone = room == Room::Phone;
         self.phone = phone;
         self.types_on_screen = window.types_on_screen();
+        self.touched = window.touched();
         self.low = window.viewport_size().height < px(LOW);
         self.reach_on();
         self.check_cursor();
