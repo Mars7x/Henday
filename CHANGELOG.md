@@ -2,6 +2,13 @@
 
 What changed in Henday, newest first.
 
+## 2026.12.30
+
+### Fixed
+
+- On iPhone, Search can start moving while the keyboard opens. Closing it avoids repeated changes to the calendar's height.
+- In Days, hour labels continue below the floating tabs without a dark strip cutting them off.
+
 ## 2026.12.29
 
 ### Added
