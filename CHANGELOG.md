@@ -10,6 +10,7 @@ What changed in Henday, newest first.
 
 ### Fixed
 
+- Dragging across a row or tile and back no longer opens it when you let go.
 - Flat mobile toolbar buttons show a rounded rectangle under the pointer and keep their separate press feedback.
 - Switching back to a tab quickly keeps rows and tiles moving individually.
 - On iPhone, Search can start moving while the keyboard opens. Closing it avoids repeated changes to the calendar's height.
