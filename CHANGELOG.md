@@ -16,6 +16,7 @@ What changed in Henday, newest first.
 - On iPhone, Search starts moving with the keyboard.
 - Closing Search at phone width no longer makes the calendar jump in height.
 - At narrow widths, menus stay clear of Close and labels appear in sequence as the menu grows.
+- Switching tabs brings rows and tiles into view in a short sequence, with each heading beside its group.
 - Header shadows fade smoothly. Floating pills sit directly on the content without shading the page.
 - At phone width the menu grows from its button and folds back into it.
 
