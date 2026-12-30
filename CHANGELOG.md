@@ -12,6 +12,8 @@ What changed in Henday, newest first.
 ### Changed
 
 - At phone width the top buttons sit directly on the page and light up when pressed. Menus pick up colour from the page. Switches stretch as they slide.
+- Header shadows fade smoothly. Floating pills sit directly on the content without shading the page.
+- At phone width the menu grows from its button and folds back into it.
 
 - Floating tabs pick up a little colour from the page. The highlight stays translucent as the pointer moves over the tabs.
 
