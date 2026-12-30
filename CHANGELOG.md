@@ -4,6 +4,10 @@ What changed in Henday, newest first.
 
 ## 2026.12.30
 
+### Changed
+
+- Settings tabs sit in the title bar on desktop and stay at the bottom on phones.
+
 ### Fixed
 
 - On iPhone, Search can start moving while the keyboard opens. Closing it avoids repeated changes to the calendar's height.
