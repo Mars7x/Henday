@@ -10,11 +10,11 @@ use skaera::widgets::dialog::content_palette;
 use skaera::widgets::icons::icon;
 use skaera::widgets::menu::Align;
 use skaera::widgets::motion::{self, OpeningRows, reveal_still};
-use skaera::widgets::navigation::{breakpoints, floating_palette, floating_room, page_title};
+use skaera::widgets::navigation::{breakpoints, floating_room, page_title};
 use skaera::widgets::style::{radius, space, text};
 use skaera::widgets::toast::ToastAction;
 use skaera::widgets::{
-    ActionRow, Banner, BannerKind, Button, ButtonPill, ButtonSize, Calendar, CalendarColour,
+    ActionRow, Banner, BannerKind, Button, ButtonSize, Calendar, CalendarColour,
     CalendarCursor, CalendarEvent, CalendarSlot, CheckButton, EventTime, HeaderBar, Menu,
     MenuButton, MenuItem, MonthView, NavigationPage, OverlaySplitView, Pager, Popover,
     PreferencesGroup, ScrolledWindow, SearchBar, SearchEntry, StatusIndicator, StatusPage, Style,
@@ -47,11 +47,10 @@ pub(super) fn bar(colour: CalendarColour, style: &Style) -> Div {
         .bg(colour.colour(style))
 }
 
-/// An icon button, round as the window's own are. On a `phone` it's in a pill, as what
-/// floats at the foot is.
+/// Keep the same round highlight on desktop and mobile.
 fn round(button: Button, phone: bool) -> Button {
     match phone {
-        true => button.in_pill(),
+        true => button.mobile_header(),
         false => button.pill().flat(),
     }
 }
@@ -168,12 +167,6 @@ impl Diary {
         // Lit while the search is open; another press closes it.
         let act = Self::act(cx, Self::toggle_search);
         let phone = room == Room::Phone;
-        let page = style;
-        let style = &if phone {
-            floating_palette(style)
-        } else {
-            style.clone()
-        };
         let search = round(Button::new("find"), phone)
             .size(ButtonSize::Icon)
             .icon("system-search")
@@ -210,12 +203,12 @@ impl Diary {
                 false => "Calendars, with invitations to answer",
             };
             let button = Button::new("calendars")
-                .floating()
+                .mobile_header()
                 .size(ButtonSize::Icon)
                 .icon("calendars")
                 .label(label)
                 .on_click(Self::on(cx, |diary, _| diary.show_dialog(Open::Calendars)))
-                .build(page);
+                .build(style);
             let button = self
                 .ring
                 .control(button, "calendars".into(), radius::PILL, cx);
@@ -226,15 +219,16 @@ impl Diary {
                     let mark = div().size(px(8.)).rounded_full().bg(style.accent);
                     button.child(mark.absolute().top(px(2.)).right(px(2.)))
                 });
-            let does = ButtonPill::new("does-pill")
-                .button(search)
-                .when_some(add, ButtonPill::button)
-                .button(self.main_menu(style, window, cx));
+            let mut actions = vec![search.into_any_element()];
+            if let Some(add) = add {
+                actions.push(add.into_any_element());
+            }
+            actions.push(self.main_menu(style, window, cx).into_any_element());
             return header
                 .start_buttons(true)
                 .start(marked)
                 .title(div())
-                .end(does.build(page));
+                .end(HeaderBar::actions("does-pill", actions));
         }
         let out = self.flap_out(room);
         let act = Self::act(cx, move |diary, _, _| diary.flap = Some(!out));
@@ -369,7 +363,7 @@ impl Diary {
         MenuButton::new("main-menu")
             .map(|button| {
                 if self.phone {
-                    button.in_pill()
+                    button.mobile_header()
                 } else {
                     button.pill()
                 }

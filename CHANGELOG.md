@@ -11,7 +11,7 @@ What changed in Henday, newest first.
 
 ### Changed
 
-- Floating controls and menus pick up colour from the page. Switches stretch as they slide.
+- At phone width the top buttons sit directly on the page and light up when pressed. Menus pick up colour from the page. Switches stretch as they slide.
 
 - Floating tabs pick up a little colour from the page. The highlight stays translucent as the pointer moves over the tabs.
 
