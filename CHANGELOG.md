@@ -10,6 +10,7 @@ What changed in Henday, newest first.
 
 ### Fixed
 
+- Header buttons keep desktop-sized mouse highlights in narrow windows.
 - Switching back to a view with vector artwork reuses drawing textures.
 - Full-window dialogs no longer leave a gap around the edges when the desktop draws the window frame.
 - Toolbar highlights keep the same rounded corners when the window narrows or a button is pressed.
