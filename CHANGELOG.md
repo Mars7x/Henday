@@ -2,6 +2,12 @@
 
 What changed in Henday, newest first.
 
+## 2026.12.31
+
+### Fixed
+
+- Keyboard focus no longer lingers over a dialog as it opens.
+
 ## 2026.12.30
 
 ### Changed
