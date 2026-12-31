@@ -7,6 +7,7 @@ What changed in Henday, newest first.
 ### Fixed
 
 - Keyboard focus no longer lingers over a dialog as it opens.
+- Links keep the arrow cursor. Scrolling during a page transition puts the moving picture back in its scroll area.
 
 ## 2026.12.30
 
