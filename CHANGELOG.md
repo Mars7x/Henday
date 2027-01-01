@@ -2,6 +2,12 @@
 
 What changed in Henday, newest first.
 
+## 2027.1.1
+
+### Changed
+
+- Menus open beside their buttons on both phones and desktops. The button stays visible while the menu is open.
+
 ## 2026.12.31
 
 ### Fixed
