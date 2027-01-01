@@ -47,11 +47,11 @@ pub(super) fn bar(colour: CalendarColour, style: &Style) -> Div {
         .bg(colour.colour(style))
 }
 
-/// Keep the same round highlight on desktop and mobile.
-fn round(button: Button, phone: bool) -> Button {
+/// Keep the same flat highlight on desktop and mobile.
+fn header_action(button: Button, phone: bool) -> Button {
     match phone {
         true => button.mobile_header(),
-        false => button.pill().flat(),
+        false => button.flat(),
     }
 }
 
@@ -105,14 +105,14 @@ impl Diary {
         act: impl Fn(&mut Diary, &mut Window, &mut Context<Diary>) + 'static,
     ) -> Stateful<Div> {
         let act = Self::act(cx, act);
-        let button = round(Button::new(id), false)
+        let button = header_action(Button::new(id), false)
             .size(ButtonSize::Icon)
             .icon(icon)
             .label(label)
             .when_some(keys, Button::shortcut)
             .on_click(move |_, window, cx| act(window, cx))
             .build(style);
-        self.ring.control(button, id.into(), radius::PILL, cx)
+        self.ring.control(button, id.into(), radius::HIGHLIGHT, cx)
     }
 
     /// Back or on by what's shown.
@@ -167,7 +167,7 @@ impl Diary {
         // Lit while the search is open; another press closes it.
         let act = Self::act(cx, Self::toggle_search);
         let phone = room == Room::Phone;
-        let search = round(Button::new("find"), phone)
+        let search = header_action(Button::new("find"), phone)
             .size(ButtonSize::Icon)
             .icon("system-search")
             .label("Search")
@@ -176,11 +176,11 @@ impl Diary {
             .on_click(move |_, window, cx| act(window, cx))
             .build(style)
             .debug_selector(|| "find".into());
-        let search = self.ring.control(search, "find".into(), radius::PILL, cx);
+        let search = self.ring.control(search, "find".into(), radius::HIGHLIGHT, cx);
         // Where there's a calendar that could be added to.
         let add = self.can_set().then(|| {
             let act = Self::act(cx, Self::add_one);
-            let button = round(Button::new("add"), phone)
+            let button = header_action(Button::new("add"), phone)
                 .size(ButtonSize::Icon)
                 .icon("list-add")
                 .label("Add event")
@@ -188,7 +188,7 @@ impl Diary {
                 .chosen(self.adding_from_button())
                 .on_click(move |_, window, cx| act(window, cx))
                 .build(style);
-            let button = self.ring.control(button, "add".into(), radius::PILL, cx);
+            let button = self.ring.control(button, "add".into(), radius::HIGHLIGHT, cx);
             noted(button, &self.plus)
         });
         let header = HeaderBar::new("header")
@@ -211,7 +211,7 @@ impl Diary {
                 .build(style);
             let button = self
                 .ring
-                .control(button, "calendars".into(), radius::PILL, cx);
+                .control(button, "calendars".into(), radius::HIGHLIGHT, cx);
             let marked = div()
                 .relative()
                 .child(button)
@@ -234,7 +234,7 @@ impl Diary {
         let act = Self::act(cx, move |diary, _, _| diary.flap = Some(!out));
         // Lit while the sidebar's out. Pressed or not says the rest, so its
         // name stays the same.
-        let flap = round(Button::new("sidebar"), phone)
+        let flap = header_action(Button::new("sidebar"), phone)
             .size(ButtonSize::Icon)
             .icon("sidebar-show")
             .label("Sidebar")
@@ -243,7 +243,7 @@ impl Diary {
             .chosen(out)
             .on_click(move |_, window, cx| act(window, cx))
             .build(style);
-        let flap = self.ring.control(flap, "sidebar".into(), radius::PILL, cx);
+        let flap = self.ring.control(flap, "sidebar".into(), radius::HIGHLIGHT, cx);
         header
             .start_buttons(!out)
             .start(flap)
@@ -299,14 +299,14 @@ impl Diary {
             .label("Today")
             .on_click(move |_, window, cx| go(window, cx))
             .build(style);
-        let today = self.ring.control(today, "today".into(), radius::BUTTON, cx);
+        let today = self.ring.control(today, "today".into(), radius::HIGHLIGHT, cx);
         let views = items
             .fold(ViewSwitcher::new("views").label("View"), ViewSwitcher::item)
             .active(shown)
             .on_activate(choose)
             .build_with(style, |at, tab| {
                 self.ring
-                    .control(tab, ("view", at).into(), radius::BUTTON, cx)
+                    .control(tab, ("view", at).into(), radius::TAB, cx)
             });
         div()
             .id("foot-section")
@@ -365,7 +365,7 @@ impl Diary {
                 if self.phone {
                     button.mobile_header()
                 } else {
-                    button.pill()
+                    button
                 }
             })
             .icon("open-menu")
