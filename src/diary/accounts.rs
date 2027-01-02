@@ -11,7 +11,7 @@ use henday_icloud::{Error, Password};
 use skaera::widgets::calendar::DateTime;
 use skaera::widgets::motion::{self, Phase};
 use skaera::widgets::navigation::back_button;
-use skaera::widgets::style::{radius, space, text};
+use skaera::widgets::style::{space, text};
 use skaera::widgets::{
     ActionRow, AlertDialog, Button, ButtonSize, CalendarColour, Dialog, EntryRow, LinkButton,
     PasswordEntryRow, PreferencesGroup, ResponseAppearance, Style, TextInput, TextInputEvent,
@@ -730,14 +730,12 @@ impl Diary {
     /// The account online and how it's doing, or connecting to one.
     pub(super) fn account_group(&self, style: &Style, cx: &mut Context<Self>) -> PreferencesGroup {
         let button = |button: Button,
-                      id: &'static str,
                       act: fn(&mut Diary, &mut Window, &mut Context<Diary>)| {
             let act = Self::act(cx, act);
-            let button = button
+            button
                 .size(ButtonSize::Small)
                 .on_click(move |_, window, cx| act(window, cx))
-                .build(style);
-            self.ring.control(button, id.into(), radius::COMPACT, cx)
+                .build_with_ring(&style.on_card_button(), &self.ring, cx)
         };
         let icloud = ActionRow::new("iCloud");
         let mut rows = PreferencesGroup::new();
@@ -752,39 +750,27 @@ impl Diary {
             let does = match self.signed_out() {
                 true => button(
                     Button::new("sign-in-again").label("Sign in").primary(),
-                    "sign-in-again",
                     Self::show_sign_in,
                 ),
                 false => button(
                     Button::new("sync-now")
                         .label("Sync now")
                         .busy(matches!(self.online.state, None | Some(State::Syncing))),
-                    "sync-now",
                     |diary, _, _| diary.ask(Ask::Sync),
                 ),
             };
-            let leave = button(
-                Button::new("leave-icloud").label("Disconnect"),
-                "leave-icloud",
-                |diary, _, _| diary.show_dialog(Open::Disconnect),
-            );
-            rows = rows.row(icloud.suffix(does).build(style)).row(
-                ActionRow::new("Stop using iCloud here")
-                    .subtitle("Its calendars leave this device, and stay in iCloud")
-                    .suffix(leave)
-                    .build(style),
-            );
+            let leave = skaera::widgets::ButtonRow::new("leave-icloud", "Stop using iCloud here", "Disconnect")
+                .subtitle("Its calendars leave this device, and stay in iCloud")
+                .on_click(Self::on(cx, |diary, _| diary.show_dialog(Open::Disconnect)))
+                .build_with_ring(style, &self.ring, cx);
+            rows = rows.row(icloud.suffix(does).build(style)).row(leave);
         } else {
-            let connect = button(
-                Button::new("connect-icloud").label("Connect"),
-                "connect-icloud",
-                Self::show_sign_in,
-            );
+            let connect = Self::act(cx, Self::show_sign_in);
             rows = rows.row(
-                icloud
+                skaera::widgets::ButtonRow::new("connect-icloud", "iCloud", "Connect")
                     .subtitle("See and change your iCloud calendars here")
-                    .suffix(connect)
-                    .build(style),
+                    .on_click(move |_, window, cx| connect(window, cx))
+                    .build_with_ring(style, &self.ring, cx),
             );
         }
         rows

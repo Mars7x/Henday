@@ -959,8 +959,14 @@ fn a_wheel_in_a_sheet_is_turned_by_a_finger(cx: &mut TestAppContext) {
         });
         window.run_until_parked();
     };
+    // Gesture velocity should depend on the recorded motion, not build load.
+    skaera::clock::freeze_clock(Some(skaera::clock::now()));
     finger(0., skaera::TouchPhase::Started);
-    (0..8).for_each(|_| finger(9., skaera::TouchPhase::Moved));
+    for _ in 0..8 {
+        skaera::clock::advance(std::time::Duration::from_millis(16));
+        finger(9., skaera::TouchPhase::Moved);
+    }
+    skaera::clock::advance(std::time::Duration::from_millis(300));
     assert_eq!(sheet(window), was);
     window.simulate_event(skaera::ScrollWheelEvent {
         position: at,
@@ -968,6 +974,7 @@ fn a_wheel_in_a_sheet_is_turned_by_a_finger(cx: &mut TestAppContext) {
         ..Default::default()
     });
     window.run_until_parked();
+    skaera::clock::freeze_clock(None);
     let from = diary.read_with(window, |diary, cx| {
         diary
             .draft
@@ -977,7 +984,7 @@ fn a_wheel_in_a_sheet_is_turned_by_a_finger(cx: &mut TestAppContext) {
             .unwrap()
             .hour()
     });
-    // Flung, it may go on past midnight.
+    // The wheel keeps the new hour when the finger pauses and lifts.
     assert_ne!(from, 17);
     assert!(has(&diary, window, |diary| diary.draft.is_some()));
 }

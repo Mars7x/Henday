@@ -140,11 +140,13 @@ enum Room {
 
 impl Room {
     fn of(width: f32) -> Room {
-        match width {
-            ..700. => Room::Phone,
-            ..940. => Room::Narrow,
-            _ => Room::Wide,
-        }
+        // A week needs seven columns and a time gutter. Keep its layout
+        // separate from the toolkit's navigation and dialog thresholds.
+        const WEEK: f32 = 700.;
+        const WITH_SIDEBAR: f32 = 940.;
+        if width < WEEK { Room::Phone }
+        else if width < WITH_SIDEBAR { Room::Narrow }
+        else { Room::Wide }
     }
 }
 
@@ -1810,6 +1812,35 @@ mod tests {
     use super::*;
     use skaera::widgets::Style;
     use skaera::{Modifiers, TestAppContext};
+
+    #[test]
+    fn calendar_columns_have_their_own_breakpoints() {
+        assert!(Room::of(650.) == Room::Phone);
+        assert!(Room::of(700.) == Room::Narrow);
+        assert!(Room::of(939.) == Room::Narrow);
+        assert!(Room::of(940.) == Room::Wide);
+    }
+
+    #[skaera::test]
+    fn an_event_draft_has_a_bounded_scroll_area(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            cx.set_global(Style::for_scheme("Inter".into(), false, 0x3584e4));
+            cx.set_animations_enabled(false);
+        });
+        let (diary, window) =
+            cx.add_window_view(|window, cx| Diary::new(From::Sample, None, None, window, cx));
+        window.simulate_resize(skaera::size(px(960.), px(340.)));
+        window.run_until_parked();
+        diary.update_in(window, |diary, w, cx| diary.add_one(w, cx));
+        window.run_until_parked();
+        let lines = window.debug_bounds("draft-lines").expect("the draft scroller");
+        assert!(lines.size.height > px(0.) && lines.bottom() <= px(340.));
+        diary.read_with(window, |diary, _| {
+            let draft = diary.draft.as_ref().unwrap();
+            assert_eq!(draft.labels(), ("New event", "Add"));
+            assert_eq!(draft.scroll.bounds().size.height, lines.size.height);
+        });
+    }
 
     #[skaera::test]
     fn the_search_button_closes_the_search_it_opened(cx: &mut TestAppContext) {

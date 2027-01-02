@@ -6,6 +6,7 @@ What changed in Henday, newest first.
 
 ### Changed
 
+- The event preview follows your clock format and keeps short events visible. Event editing and account actions now share Skaera controls.
 - Menus and floating actions use solid backgrounds. Floating view tabs keep their blur.
 
 ### Fixed

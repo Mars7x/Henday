@@ -83,3 +83,21 @@ the week becomes a strip of days over two days' hours.
 - Colour is never the only clue to which calendar an event is in.
 - Text grows with the desktop's large text setting, and animations stop with
   its reduced motion setting.
+
+## Calendar content and shared controls
+
+The coloured bar in `src/diary/page.rs` and the miniature timetable in
+`src/diary/cards.rs` are calendar content. They identify a calendar or
+show the duration of an event. Keep them passive. The surrounding ActionRow
+or event card handles interaction. Use the calendar clock and WeekView
+minimum displayed duration even in the miniature timetable. Move this
+drawing into Skaera if a second application needs an event preview.
+
+The two-day layout below 700 points and the persistent sidebar from 940
+points are calendar layout decisions. Settings and About follow Skaera’s
+sheet breakpoint. Both draft presentations use the same fields, labels,
+validation and save command. The desktop popover keeps its title and
+action in place around a bounded ScrolledWindow.
+
+`tests/ui_boundaries.rs` checks for direct painting, control hover, raw
+mouse presses, scrolling and pointing-hand cursors in the diary.

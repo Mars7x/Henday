@@ -21,22 +21,14 @@ use skaera::widgets::{
     ToastOverlay, ViewSwitcher, ViewSwitcherBar, ViewSwitcherItem, WeekView, window,
 };
 use skaera::{
-    AnyElement, Bounds, Context, Div, ElementId, FontWeight, Hsla, Kept as Recorded, Pixels,
-    SharedString, Stateful, Window, canvas, div, kept, prelude::*, px, rgb,
+    AnyElement, Bounds, Context, Div, ElementId, FontWeight, Hsla, Kept as Recorded,
+    SharedString, Stateful, Window, div, kept, prelude::*, px, rgb,
 };
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-/// `element`, keeping where it's drawn in `bounds`.
-pub(super) fn noted(element: Stateful<Div>, bounds: &Rc<Cell<Bounds<Pixels>>>) -> Stateful<Div> {
-    let bounds = bounds.clone();
-    element.relative().child(
-        canvas(move |drawn, _, _| bounds.set(drawn), |_, _, _, _| {})
-            .absolute()
-            .inset_0(),
-    )
-}
+pub(super) use skaera::widgets::menu::measured_anchor as noted;
 
 /// A bar in a calendar's `colour`, as tall as what it's beside.
 pub(super) fn bar(colour: CalendarColour, style: &Style) -> Div {
@@ -105,14 +97,13 @@ impl Diary {
         act: impl Fn(&mut Diary, &mut Window, &mut Context<Diary>) + 'static,
     ) -> Stateful<Div> {
         let act = Self::act(cx, act);
-        let button = header_action(Button::new(id), false)
+        header_action(Button::new(id), false)
             .size(ButtonSize::Icon)
             .icon(icon)
             .label(label)
             .when_some(keys, Button::shortcut)
             .on_click(move |_, window, cx| act(window, cx))
-            .build(style);
-        self.ring.control(button, id.into(), radius::HIGHLIGHT, cx)
+            .build_with_ring(style, &self.ring, cx)
     }
 
     /// Back or on by what's shown.
@@ -174,9 +165,8 @@ impl Diary {
             .shortcut("ctrl-f")
             .chosen(self.searching)
             .on_click(move |_, window, cx| act(window, cx))
-            .build(style)
+            .build_with_ring(style, &self.ring, cx)
             .debug_selector(|| "find".into());
-        let search = self.ring.control(search, "find".into(), radius::HIGHLIGHT, cx);
         // Where there's a calendar that could be added to.
         let add = self.can_set().then(|| {
             let act = Self::act(cx, Self::add_one);
@@ -187,8 +177,7 @@ impl Diary {
                 .shortcut("ctrl-n")
                 .chosen(self.adding_from_button())
                 .on_click(move |_, window, cx| act(window, cx))
-                .build(style);
-            let button = self.ring.control(button, "add".into(), radius::HIGHLIGHT, cx);
+                .build_with_ring(style, &self.ring, cx);
             noted(button, &self.plus)
         });
         let header = HeaderBar::new("header")
@@ -208,15 +197,12 @@ impl Diary {
                 .icon("calendars")
                 .label(label)
                 .on_click(Self::on(cx, |diary, _| diary.show_dialog(Open::Calendars)))
-                .build(style);
-            let button = self
-                .ring
-                .control(button, "calendars".into(), radius::HIGHLIGHT, cx);
+                .build_with_ring(style, &self.ring, cx);
             let marked = div()
                 .relative()
                 .child(button)
                 .when(!self.waiting.is_empty(), |button| {
-                    let mark = div().size(px(8.)).rounded_full().bg(style.accent);
+                    let mark = skaera::widgets::feedback::status_dot("waiting-invitations", style.accent);
                     button.child(mark.absolute().top(px(2.)).right(px(2.)))
                 });
             let mut actions = vec![search.into_any_element()];
@@ -242,8 +228,7 @@ impl Diary {
             .shortcut("ctrl-b")
             .chosen(out)
             .on_click(move |_, window, cx| act(window, cx))
-            .build(style);
-        let flap = self.ring.control(flap, "sidebar".into(), radius::HIGHLIGHT, cx);
+            .build_with_ring(style, &self.ring, cx);
         header
             .start_buttons(!out)
             .start(flap)
@@ -298,8 +283,7 @@ impl Diary {
             .flat()
             .label("Today")
             .on_click(move |_, window, cx| go(window, cx))
-            .build(style);
-        let today = self.ring.control(today, "today".into(), radius::HIGHLIGHT, cx);
+            .build_with_ring(style, &self.ring, cx);
         let views = items
             .fold(ViewSwitcher::new("views").label("View"), ViewSwitcher::item)
             .active(shown)

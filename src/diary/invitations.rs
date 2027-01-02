@@ -6,7 +6,7 @@ use super::{Diary, Done, Open};
 use crate::entries::{Entry, repeat_words};
 use henday_core::{Answer, Guest};
 use skaera::widgets::motion::Phase;
-use skaera::widgets::style::{radius, space, text};
+use skaera::widgets::style::{space, text};
 use skaera::widgets::{
     ActionRow, Badge, Button, ButtonSize, CalendarColour, Dialog, EventTime, PreferencesGroup,
     Style,
@@ -138,10 +138,10 @@ impl Diary {
                 _ => button,
             };
             // Room for the longest of them, with its tick.
-            let button = button.build(style).flex_1().px(px(space::S));
-            self.ring.control(button, name.into(), radius::COMPACT, cx)
+            button.build_with_ring(style, &self.ring, cx)
+                .flex_grow().flex_shrink_0().px(px(space::S))
         });
-        Some(div().flex().gap(px(space::S)).children(buttons))
+        Some(div().flex().flex_wrap().gap(px(space::S)).children(buttons))
     }
 
     /// Everybody asked to an event, and what they've said.

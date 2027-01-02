@@ -143,22 +143,20 @@ impl Diary {
         let Some(draft) = &self.draft else {
             return Vec::new();
         };
+        let (_, action) = draft.labels();
         let keep = Button::new("keep")
-            .label(if draft.id.is_some() { "Save" } else { "Add" })
+            .label(action)
             .primary()
             .disabled(draft.when(cx).is_err());
-        let keep = self.foot("keep", keep, style, cx, Diary::save);
+        let keep = self.foot(keep, style, cx, Diary::save);
         vec![
             self.title_line(draft, style).into_any_element(),
             // In a low window the lines scroll, between the title and the
             // button.
-            div()
-                .id("draft-lines")
-                .min_h_0()
-                .m(px(-RING))
-                .p(px(RING))
-                .overflow_y_scroll()
-                .child(self.lines(draft, style, window, cx))
+            skaera::widgets::ScrolledWindow::new("draft-lines", &draft.scroll, &draft.bar)
+                .max_height(f32::from(window.viewport_size().height))
+                .child(div().p(px(RING)).child(self.lines(draft, style, window, cx)))
+                .build(style)
                 .into_any_element(),
             div().flex_none().flex().child(keep).into_any_element(),
         ]
@@ -175,10 +173,7 @@ impl Diary {
         let Some(draft) = &self.draft else {
             return div().into_any_element();
         };
-        let (label, action) = match draft.id {
-            Some(_) => ("Edit event", "Save"),
-            None => ("New event", "Add"),
-        };
+        let (label, action) = draft.labels();
         Dialog::new("draft")
             // Its own title is under that.
             .label(label)
@@ -444,9 +439,8 @@ impl Diary {
                         (draft.until, draft.came) = (None, None);
                     }
                 }))
-                .build(style)
-                .size(px(LINE));
-            let on = self.ring.control(on, "no-end".into(), radius::HIGHLIGHT, cx);
+                .touch(self.touched)
+                .build_with_ring(style, &self.ring, cx);
             let words = div().text_color(style.muted).child("Until");
             lines.push((
                 "until",
@@ -466,12 +460,12 @@ impl Diary {
                 draft.all_day = !all_day;
             }
         }));
-        offers.push(self.offered("set-all-day", toggle, all_day, style, cx));
+        offers.push(self.offered("set-all-day", toggle, style, cx));
         let opens = |diary: &Self, id, words, opens, cx: &mut Context<Self>| {
             let from = Rc::new(Cell::new(Bounds::default()));
             let button = Self::offer(id, words, false);
             let button = button.on_click(Self::opening(opens, from.clone(), cx));
-            noted(diary.offered(id, button, false, style, cx), &from)
+            noted(diary.offered(id, button, style, cx), &from)
         };
         if draft.first == draft.last {
             let month = Opens::Month(Picking::Last, draft.last);
@@ -485,7 +479,7 @@ impl Diary {
                 }
                 cx.notify();
             }));
-            diary.offered(id, button, false, style, cx)
+            diary.offered(id, button, style, cx)
         };
         if !draft.has_place(cx) {
             offers.push(types(self, "add-place", "Location", false, cx));
@@ -521,7 +515,7 @@ impl Diary {
         if on {
             button.chosen(true)
         } else {
-            button.flat()
+            button.outlined()
         }
     }
 
@@ -531,23 +525,14 @@ impl Diary {
         &self,
         id: &'static str,
         button: Button,
-        on: bool,
         style: &Style,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
-        let button = button
-            .build(style)
+        button
+            .build_with_ring(style, &self.ring, cx)
             .px(px(space::M))
-            .h(px(DAY * text::scale().max(1.)))
-            .text_size(text::SECONDARY.px())
             .debug_selector(move || id.into())
-            .when(!on, |button| {
-                button
-                    .border_1()
-                    .border_color(style.edge)
-                    .text_color(style.muted)
-            });
-        self.ring.control(button, id.into(), radius::COMPACT, cx)
+
     }
 
     /// Something the event has, in a button that opens what it's chosen
@@ -573,11 +558,10 @@ impl Diary {
                 button.chosen(self.picking == Some(which))
             })
             .on_click(Self::opening(opens, from.clone(), cx))
-            .build(style)
+            .build_with_ring(style, &self.ring, cx)
             .px(px(space::M))
             .debug_selector(move || id.into())
             .aria_label(says);
-        let button = self.ring.control(button, id.into(), radius::COMPACT, cx);
         noted(button, &from)
     }
 
@@ -663,12 +647,12 @@ impl Diary {
             .child(self.value("set-unit", words, says, true, menu, style, cx))
     }
 
-    /// The days of the week it's on, each a round button.
+    /// The days of the week it's on, each a toggle button.
     fn days_of_week(&self, custom: &Custom, style: &Style, cx: &Context<Self>) -> Div {
         let days = self.starts().cycle_forward().take(7).map(|day| {
             let (name, on) = (day_name(day), custom.days.contains(&day));
             let id = SharedString::from(format!("on-{name}"));
-            let button = Button::new(id.clone())
+            Button::new(id)
                 .size(ButtonSize::Small)
                 .corners(radius::COMPACT)
                 .when(on, Button::primary)
@@ -679,14 +663,14 @@ impl Diary {
                         draft.repeat_on(day, !on);
                     }
                 }))
-                .build(style)
+                .touch(self.touched)
+                .build_with_ring(style, &self.ring, cx)
                 .px_0()
-                .w(px(DAY))
-                .h(px(DAY))
-                .aria_label(name);
-            self.ring.control(button, id.into(), radius::COMPACT, cx)
+                .flex_1()
+                .min_w(px(DAY))
+                .aria_label(name)
         });
-        beside().gap(px(space::XS)).children(days)
+        beside().w_full().gap(px(space::XS)).children(days)
     }
 
     /// What's picked from, right under what it changes: the event makes room for it, so

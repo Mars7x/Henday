@@ -8,7 +8,7 @@ use crate::settings::{LENGTHS, Settings, WeekStarts, length_words, names};
 use skaera::widgets::motion::Phase;
 use skaera::widgets::preferences::dialog::{self, PageTab};
 use skaera::widgets::{
-    ComboRow, MenuItem, PreferencesDialog, PreferencesGroup, PreferencesPage, Style, SwitchRow,
+    MenuItem, PreferencesDialog, PreferencesGroup, PreferencesPage, Style, SwitchRow,
 };
 use skaera::{
     AnyElement, App, Context, SharedString, Stateful, Window, div, point, prelude::*, px,
@@ -180,14 +180,7 @@ impl Diary {
         cx: &Context<Self>,
     ) -> Option<Stateful<skaera::Div>> {
         let (value, ..) = self.offers(setting).into_iter().find(|(_, on, _)| *on)?;
-        let choice = Choice::Setting(setting);
-        let title = setting.title();
-        let row = ComboRow::new(format!("set-{title}"), title, value)
-            .open(self.choosing.open && self.choosing.what == Some(choice))
-            .on_open(Self::on(cx, move |diary, &from| {
-                diary.choosing.show(choice, from);
-            }));
-        Some(row.build(style))
+        Some(self.combo(Choice::Setting(setting), setting.title(), value, style, cx))
     }
 
     fn general(&self, page: PreferencesPage, style: &Style, cx: &Context<Self>) -> PreferencesPage {
@@ -251,7 +244,8 @@ impl Diary {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let across = skaera::widgets::navigation::breakpoints::available_width(window);
-        let page = PreferencesPage::new("settings-page", dialog::content_width(across, self.phone))
+        let sheet = skaera::widgets::dialog::is_sheet(window);
+        let page = PreferencesPage::new("settings-page", dialog::content_width(across, sheet))
             .track_scroll(&self.settings_scroll);
         let page = match self.settings_page {
             Page::General => self.general(page, style, cx),
@@ -263,7 +257,7 @@ impl Diary {
         PreferencesDialog::new("settings", "Settings")
             .pages(PAGES.map(|(_, id, title, icon)| PageTab::new(id, title, icon)))
             .shown(shown.unwrap_or(0))
-            .sheet(self.phone)
+            .sheet(sheet)
             .scroll(&self.settings_scroll)
             .focus_ring(&self.ring)
             .palette(style)

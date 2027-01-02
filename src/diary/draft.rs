@@ -51,6 +51,8 @@ pub struct Unfinished {
 }
 
 pub struct Draft {
+    pub scroll: skaera::ScrollHandle,
+    pub bar: skaera::widgets::ScrollBar,
     /// The event being changed; none for a new one.
     pub id: Option<usize>,
     pub title: Entity<TextInput>,
@@ -125,6 +127,13 @@ impl Repeats {
 }
 
 impl Draft {
+    pub(super) fn labels(&self) -> (&'static str, &'static str) {
+        match self.id {
+            Some(_) => ("Edit event", "Save"),
+            None => ("New event", "Add"),
+        }
+    }
+
     /// A new event at `start`, as long as they're set to be.
     pub fn new(
         start: DateTime,
@@ -138,6 +147,8 @@ impl Draft {
         let written = [start, end].map(|at| clock.words(at.time()));
         let [from, to] = times(written, clock, cx);
         let draft = Draft {
+            scroll: Default::default(),
+            bar: Default::default(),
             id: None,
             title: field("", "New event", "Title", cx),
             place: field("", "Where it is", "Location", cx),
@@ -177,6 +188,8 @@ impl Draft {
         let written = [start, end].map(|at| clock.words(at.time()));
         let [from, to] = times(written, clock, cx);
         let draft = Draft {
+            scroll: Default::default(),
+            bar: Default::default(),
             id: Some(entry.id),
             title: field(entry.title.clone(), "New event", "Title", cx),
             place: field(entry.place.clone(), "Where it is", "Location", cx),
@@ -218,6 +231,8 @@ impl Draft {
         let [title, place, words, from, to] = left.words;
         let [from, to] = times([from, to], clock, cx);
         Draft {
+            scroll: Default::default(),
+            bar: Default::default(),
             id: entry.map(|entry| entry.id),
             title: field(title, "New event", "Title", cx),
             place: field(place, "Where it is", "Location", cx),

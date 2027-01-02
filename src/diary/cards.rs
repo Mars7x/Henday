@@ -82,10 +82,7 @@ impl Diary {
             Card::Draft => popover
                 .map(|popover| match &self.draft {
                     Some(draft) => popover
-                        .label(match draft.id {
-                            Some(_) => "Edit event",
-                            None => "New event",
-                        })
+                        .label(draft.labels().0)
                         .initial_focus(&draft.title.focus_handle(cx)),
                     None => popover,
                 })
@@ -96,19 +93,21 @@ impl Diary {
     /// A button filling its share of a card's foot.
     pub(super) fn foot(
         &self,
-        id: &'static str,
         button: Button,
         style: &Style,
         cx: &Context<Self>,
         act: impl Fn(&mut Diary, &mut Window, &mut Context<Diary>) + 'static,
     ) -> Stateful<Div> {
         let act = Self::act(cx, act);
-        let button = button
+        button
             .size(ButtonSize::Small)
             .on_click(move |_, window, cx| act(window, cx))
-            .build(style)
-            .flex_1();
-        self.ring.control(button, id.into(), radius::COMPACT, cx)
+            .build_with_ring(style, &self.ring, cx)
+            .flex_1()
+    }
+
+    fn can_edit_event(&self, entry: &crate::entries::Entry) -> bool {
+        self.sources[entry.calendar].writable && !entry.locked
     }
 
     fn details(&self, id: usize, style: &Style, cx: &Context<Self>) -> Vec<AnyElement> {
@@ -214,7 +213,7 @@ impl Diary {
         } else if source.writable && entry.locked {
             card.push(small(locked_words(entry).into()).into_any_element());
         }
-        if source.writable && !entry.locked {
+        if self.can_edit_event(entry) {
             let edit = Button::new("edit").label("Edit").icon("document-edit");
             let delete = Button::new("delete")
                 .label("Delete")
@@ -225,11 +224,11 @@ impl Diary {
                     .flex()
                     .gap(px(space::S))
                     .child(
-                        self.foot("edit", edit, style, cx, move |diary, window, cx| {
+                        self.foot(edit, style, cx, move |diary, window, cx| {
                             diary.edit(id, window, cx);
                         }),
                     )
-                    .child(self.foot("delete", delete, style, cx, move |diary, _, cx| {
+                    .child(self.foot(delete, style, cx, move |diary, _, cx| {
                         diary.ask_or_delete(id, cx);
                     }))
                     .into_any_element(),
@@ -334,9 +333,8 @@ impl Diary {
             .when(!entry.notes.is_empty(), |sheet| {
                 sheet.child(words("Notes", entry.notes.clone()))
             })
-            .when(source.writable && !entry.locked, |sheet| {
+            .when(self.can_edit_event(entry), |sheet| {
                 sheet.child(div().flex().child(self.foot(
-                    "delete",
                     delete,
                     style,
                     cx,
@@ -345,7 +343,7 @@ impl Diary {
             });
         Dialog::new("event-sheet")
             .title("Event")
-            .when(source.writable && !entry.locked, |sheet| {
+            .when(self.can_edit_event(entry), |sheet| {
                 sheet
                     .action("edit", "Edit", ResponseAppearance::Default)
                     .on_action(Self::act(cx, move |diary, window, cx| {
@@ -362,7 +360,7 @@ impl Diary {
     /// The part of its day an event has, an hour either side of it: not for
     /// one so long there'd be nothing round it to see.
     fn slice(&self, entry: &crate::entries::Entry, style: &Style) -> Option<Div> {
-        const HOUR: f32 = 32.;
+        let hour_height = 32. * text::scale().max(1.);
         let EventTime::Timed { start, end } = entry.time else {
             return None;
         };
@@ -371,6 +369,8 @@ impl Diary {
         if start.date() != end.date() || to - from > 4. {
             return None;
         }
+        let minimum = skaera::widgets::WeekView::MIN_EVENT_MINUTES as f32 / 60.;
+        let to = to.max(from + minimum);
         let source = &self.sources[entry.calendar];
         let first = from.ceil() as i32 - 1;
         let last = to.floor() as i32 + 1;
@@ -378,7 +378,7 @@ impl Diary {
         let hours = (first.max(0)..=last.min(24)).map(|hour| {
             div()
                 .absolute()
-                .top(px((hour - first) as f32 * HOUR))
+                .top(px((hour - first) as f32 * hour_height))
                 .left_0()
                 .right_0()
                 .flex()
@@ -386,20 +386,20 @@ impl Diary {
                 .gap(px(space::S))
                 .child(
                     div()
-                        .w(px(44. * text::scale()))
+                        .w(px(52. * text::scale()))
                         .text_right()
                         .text_size(text::CAPTION.px())
                         .line_height(text::CAPTION.line_px())
                         .text_color(style.muted)
-                        .child(format!("{:02}:00", hour % 24)),
+                        .child(self.settings.clock().hour((hour % 24) as i8)),
                 )
                 .child(div().flex_1().h(px(1.)).bg(style.divider))
         });
         let block = div()
             .absolute()
-            .top(px((from - first as f32) * HOUR + above + 1.))
-            .h(px((to - from) * HOUR - 1.))
-            .left(px(44. * text::scale() + space::M))
+            .top(px((from - first as f32) * hour_height + above + 1.))
+            .h(px((to - from) * hour_height - 1.))
+            .left(px(52. * text::scale() + space::M))
             .right_0()
             .px(px(space::S))
             .rounded(px(radius::CONTROL))
@@ -418,7 +418,7 @@ impl Diary {
                 .child(
                     div()
                         .relative()
-                        .h(px((last - first) as f32 * HOUR + above * 2.))
+                        .h(px((last - first) as f32 * hour_height + above * 2.))
                         .children(hours)
                         .child(block),
                 ),
@@ -427,15 +427,7 @@ impl Diary {
 
     /// What's wrong with what's typed.
     pub(super) fn wrong(&self, words: impl Into<SharedString>, style: &Style) -> Stateful<Div> {
-        let words = words.into();
-        div()
-            .id("wrong")
-            .role(skaera::Role::Alert)
-            .aria_live(skaera::Live::Assertive)
-            .aria_label(words.clone())
-            .text_size(text::SECONDARY.px())
-            .text_color(style.error)
-            .child(words)
+        skaera::widgets::inline_error("wrong", words, style)
     }
 
     /// The colours, called `title`, and what choosing one does.
@@ -487,7 +479,6 @@ impl Diary {
         let row = div().mt(px(-space::L)).mb(px(-space::M)).child(row);
         let export = Button::new("export-calendar").label("Export");
         let export = self.foot(
-            "export-calendar",
             export,
             style,
             cx,
@@ -511,7 +502,7 @@ impl Diary {
         let delete = Button::new("delete-calendar")
             .label("Delete calendar")
             .destructive();
-        let delete = self.foot("delete-calendar", delete, style, cx, move |diary, _, _| {
+        let delete = self.foot(delete, style, cx, move |diary, _, _| {
             diary.ask_to_delete(at);
         });
         div()
@@ -635,7 +626,7 @@ impl Diary {
                 .legal(
                     "Henday is free software under the MIT or Apache 2.0 licence, at your choice.",
                 )
-                .sheet(self.phone)
+                .sheet(skaera::widgets::dialog::is_sheet(window))
                 .focus_ring(&self.ring)
                 .phase(phase)
                 .on_close(close)
@@ -702,7 +693,8 @@ impl Diary {
         style: &Style,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
-        ComboRow::new(format!("choose-{title}"), title, value)
+        let prefix = if matches!(choice, Choice::Setting(_)) { "set" } else { "choose" };
+        ComboRow::new(format!("{prefix}-{title}"), title, value)
             .open(self.choosing.open && self.choosing.what == Some(choice))
             .on_open(Self::on(cx, move |diary, &from| {
                 diary.choosing.show(choice, from);
