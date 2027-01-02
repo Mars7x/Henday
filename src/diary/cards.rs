@@ -11,7 +11,8 @@ use crate::entries::{
 };
 use henday_core::{MonthDay, Often, Scope, Unit};
 use skaera::widgets::about::{CreditGroup, recent_changes, system_details};
-use skaera::widgets::calendar::DateTime;
+use skaera::widgets::calendar::{Date, DateTime};
+use skaera::widgets::CalendarClock;
 use skaera::widgets::icons::icon;
 use skaera::widgets::menu::Align;
 use skaera::widgets::motion::Phase;
@@ -34,6 +35,48 @@ fn locked_words(entry: &crate::entries::Entry) -> &'static str {
         true => "It repeats in a way of its own. Change it in iCloud.",
         false => "Its guests would be told of a change. Change it in iCloud.",
     }
+}
+
+pub(super) struct EventHours(Option<(String, String)>);
+
+impl EventHours {
+    pub(super) fn new(time: EventTime, clock: CalendarClock) -> Self {
+        Self(match time {
+            EventTime::AllDay { .. } => None,
+            EventTime::Timed { start, end } => Some((clock.words(start.time()), clock.words(end.time()))),
+        })
+    }
+
+    pub(super) fn range(&self) -> String {
+        match &self.0 {
+            Some((start, end)) => format!("{start} to {end}"),
+            None => "All day".into(),
+        }
+    }
+
+    pub(super) fn lines(&self, narrow: bool) -> Vec<String> {
+        match &self.0 {
+            Some((start, end)) if narrow => vec![start.clone(), end.clone()],
+            _ => vec![self.range()],
+        }
+    }
+}
+
+fn event_dates((first, last): (Date, Date), year: i16) -> String {
+    if first == last {
+        day(first, year)
+    } else {
+        format!("{} to {}", day(first, year), day(last, year))
+    }
+}
+
+struct EventDetails {
+    dates: String,
+    hours: String,
+    elsewhere: Option<String>,
+    repeat: Option<String>,
+    alert: SharedString,
+    editable: bool,
 }
 
 impl Diary {
@@ -106,8 +149,16 @@ impl Diary {
             .flex_1()
     }
 
-    fn can_edit_event(&self, entry: &crate::entries::Entry) -> bool {
-        self.sources[entry.calendar].writable && !entry.locked
+    fn event_details(&self, entry: &crate::entries::Entry) -> EventDetails {
+        let clock = self.settings.clock();
+        EventDetails {
+            dates: event_dates(entry.days(), self.today().year()),
+            hours: EventHours::new(entry.time, clock).range(),
+            elsewhere: entry.elsewhere(clock),
+            repeat: entry.repeat.as_ref().map(|repeat| repeat_words(repeat, entry.one.at.date())),
+            alert: alert_words(entry.alert),
+            editable: self.sources[entry.calendar].writable && !entry.locked,
+        }
     }
 
     fn details(&self, id: usize, style: &Style, cx: &Context<Self>) -> Vec<AnyElement> {
@@ -140,24 +191,7 @@ impl Diary {
                 .child(words.flex_1().min_w_0())
                 .into_any_element()
         };
-        let clock = |at: DateTime| self.settings.clock().words(at.time());
-        let (first, last) = entry.days();
-        let year = self.today().year();
-        let when = match entry.time {
-            EventTime::AllDay { .. } if first == last => "All day".to_owned(),
-            EventTime::AllDay { .. } => format!("Until {}", day(last, year)),
-            EventTime::Timed { start, end } if first == last => {
-                format!("{} to {}", clock(start), clock(end))
-            }
-            EventTime::Timed { start, end } => {
-                format!(
-                    "{} to {} on {}",
-                    clock(start),
-                    clock(end),
-                    day(end.date(), year)
-                )
-            }
-        };
+        let facts = self.event_details(entry);
         let head = div()
             .flex()
             .gap(px(space::M))
@@ -187,20 +221,19 @@ impl Diary {
                     })),
             );
         let mut card = vec![head.into_any_element()];
-        let times = div().child(day(first, year)).child(small(when));
+        let times = div().child(facts.dates).child(small(facts.hours));
         card.push(line(
             "clock",
-            times.children(entry.elsewhere(self.settings.clock()).map(small)),
+            times.children(facts.elsewhere.map(small)),
         ));
-        if let Some(repeat) = &entry.repeat {
-            let words = repeat_words(repeat, entry.one.at.date());
+        if let Some(words) = facts.repeat {
             card.push(line("repeat", div().child(words)));
         }
         if !entry.place.is_empty() {
             card.push(line("location", div().child(entry.place.clone())));
         }
         if entry.alert.is_some() {
-            card.push(line("alarm", div().child(alert_words(entry.alert))));
+            card.push(line("alarm", div().child(facts.alert)));
         }
         if !entry.notes.is_empty() {
             card.push(line("notes", small(entry.notes.to_string())));
@@ -213,7 +246,7 @@ impl Diary {
         } else if source.writable && entry.locked {
             card.push(small(locked_words(entry).into()).into_any_element());
         }
-        if self.can_edit_event(entry) {
+        if facts.editable {
             let edit = Button::new("edit").label("Edit").icon("document-edit");
             let delete = Button::new("delete")
                 .label("Delete")
@@ -250,17 +283,7 @@ impl Diary {
             return div().into_any_element();
         };
         let source = &self.sources[entry.calendar];
-        let (first, last) = entry.days();
-        let year = self.today().year();
-        let dates = match first == last {
-            true => day(first, year),
-            false => format!("{} to {}", day(first, year), day(last, year)),
-        };
-        let clock = |at: DateTime| self.settings.clock().words(at.time());
-        let times = match entry.time {
-            EventTime::AllDay { .. } => "All day".to_owned(),
-            EventTime::Timed { start, end } => format!("{} to {}", clock(start), clock(end)),
-        };
+        let facts = self.event_details(entry);
         let head = div()
             .flex()
             .gap(px(space::M))
@@ -276,11 +299,10 @@ impl Diary {
                             .font_weight(FontWeight::BOLD)
                             .child(entry.title.clone()),
                     )
-                    .child(div().pt(px(space::XS)).child(dates))
-                    .child(div().text_color(style.muted).child(times))
+                    .child(div().pt(px(space::XS)).child(facts.dates))
+                    .child(div().text_color(style.muted).child(facts.hours))
                     .children(
-                        entry
-                            .elsewhere(self.settings.clock())
+                        facts.elsewhere
                             .map(|when| div().text_color(style.muted).child(when)),
                     ),
             );
@@ -290,13 +312,12 @@ impl Diary {
                     .value(source.name.clone())
                     .build(style),
             )
-            .when_some(entry.repeat.as_ref(), |options, repeat| {
-                let words = repeat_words(repeat, entry.one.at.date());
+            .when_some(facts.repeat, |options, words| {
                 options.row(ActionRow::new("Repeat").value(words).build(style))
             })
             .row(
                 ActionRow::new("Alert")
-                    .value(alert_words(entry.alert))
+                    .value(facts.alert)
                     .build(style),
             );
         let words = |heading: &'static str, words: SharedString| {
@@ -333,7 +354,7 @@ impl Diary {
             .when(!entry.notes.is_empty(), |sheet| {
                 sheet.child(words("Notes", entry.notes.clone()))
             })
-            .when(self.can_edit_event(entry), |sheet| {
+            .when(facts.editable, |sheet| {
                 sheet.child(div().flex().child(self.foot(
                     delete,
                     style,
@@ -343,7 +364,7 @@ impl Diary {
             });
         Dialog::new("event-sheet")
             .title("Event")
-            .when(self.can_edit_event(entry), |sheet| {
+            .when(facts.editable, |sheet| {
                 sheet
                     .action("edit", "Edit", ResponseAppearance::Default)
                     .on_action(Self::act(cx, move |diary, window, cx| {
@@ -437,6 +458,7 @@ impl Diary {
         style: &Style,
         window: &mut Window,
         cx: &mut Context<Self>,
+        in_popover: bool,
         choose: impl Fn(&mut Diary, CalendarColour) + 'static,
     ) -> AnyElement {
         let palette = style.clone();
@@ -445,6 +467,7 @@ impl Diary {
             |row, (accent, name)| row.swatch(*name, CalendarColour::Accent(accent).colour(style)),
         );
         row.stacked(true)
+            .in_popover(in_popover)
             .custom_open(self.mixing)
             .focus_ring(&self.ring)
             .on_custom(Self::on(cx, |diary, &open| diary.mixing = open))
@@ -468,15 +491,13 @@ impl Diary {
             true => "Colour".into(),
             false => self.sources[at].name.clone(),
         };
-        let row = self.colours(title, style, window, cx, move |diary, colour| {
+        let row = self.colours(title, style, window, cx, true, move |diary, colour| {
             let colour = kept_colour(colour);
             if diary.book.calendars[at].colour != colour {
                 diary.book.calendars[at].colour = colour;
                 diary.calendars_changed();
             }
         });
-        // The card has room round it already, and the row more of its own.
-        let row = div().mt(px(-space::L)).mb(px(-space::M)).child(row);
         let export = Button::new("export-calendar").label("Export");
         let export = self.foot(
             export,
@@ -877,5 +898,27 @@ impl Diary {
             .open(self.choosing.open)
             .keyboard(window.focus_visible())
             .on_close(Self::act(cx, |diary, _, _| diary.choosing.open = false))
+    }
+}
+
+#[cfg(test)]
+mod detail_tests {
+    use super::*;
+
+    #[test]
+    fn multi_day_and_all_day_details_share_the_agenda_clock() {
+        let first = Date::constant(2027, 1, 1);
+        let last = Date::constant(2027, 1, 2);
+        assert_eq!(event_dates((first, first), 2027), day(first, 2027));
+        assert_eq!(event_dates((first, last), 2027), "Friday, January 1 to Saturday, January 2");
+        let clock = CalendarClock::TwentyFour;
+        let all = EventHours::new(EventTime::AllDay { first, last }, clock);
+        assert_eq!(all.lines(true), ["All day"]);
+        let timed = EventHours::new(EventTime::Timed {
+            start: first.at(23, 30, 0, 0),
+            end: last.at(1, 0, 0, 0),
+        }, clock);
+        assert_eq!(timed.range(), "23:30 to 01:00");
+        assert_eq!(timed.lines(true), ["23:30", "01:00"]);
     }
 }

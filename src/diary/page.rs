@@ -5,7 +5,7 @@ use super::settings::Page;
 use super::{Card, Diary, Kept, LOW, Listing, Open, Room, VIEWS, View, plus};
 use crate::entries::{self, Entry, Group, agenda};
 use henday_core::When;
-use skaera::widgets::calendar::{Date, DateTime};
+use skaera::widgets::calendar::Date;
 use skaera::widgets::dialog::content_palette;
 use skaera::widgets::icons::icon;
 use skaera::widgets::menu::Align;
@@ -973,15 +973,9 @@ impl Diary {
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         let source = &self.sources[entry.calendar];
-        let clock = |at: DateTime| self.settings.clock().words(at.time());
-        let when = match entry.time {
-            EventTime::AllDay { .. } => "All day".to_owned(),
-            EventTime::Timed { start, end } => format!("{} to {}", clock(start), clock(end)),
-        };
-        let times = match entry.time {
-            EventTime::Timed { start, end } if phone => vec![clock(start), clock(end)],
-            _ => vec![when.clone()],
-        };
+        let hours = super::cards::EventHours::new(entry.time, self.settings.clock());
+        let when = hours.range();
+        let times = hours.lines(phone);
         let times = times.into_iter().map(|time| div().child(time));
         let mut under = source.name.to_string();
         if !entry.place.is_empty() {

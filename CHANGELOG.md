@@ -6,6 +6,8 @@ What changed in Henday, newest first.
 
 ### Changed
 
+- Event cards, sheets and the agenda now share time formatting. The calendar colour chooser uses the popover’s spacing.
+
 - The event preview follows your clock format and keeps short events visible. Event editing and account actions now share Skaera controls.
 - Menus and floating actions use solid backgrounds. Floating view tabs keep their blur.
 

@@ -33,5 +33,5 @@ fn check(path: &Path) {
 
 #[test]
 fn calendar_controls_use_skaera() {
-    check(Path::new("src/diary"));
+    check(Path::new("src"));
 }

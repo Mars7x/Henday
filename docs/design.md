@@ -101,3 +101,20 @@ action in place around a bounded ScrolledWindow.
 
 `tests/ui_boundaries.rs` checks for direct painting, control hover, raw
 mouse presses, scrolling and pointing-hand cursors in the diary.
+
+### Event details and compact controls
+
+The event card and sheet use the same dates, hours, time zone, recurrence,
+alert and editing permission. The agenda uses the same clock formatter and
+can split start and end across two lines. Keep multi-day dates together so
+the time range is unambiguous on either surface.
+
+Use Skaera's compact label spacing for adjacent editor choices. Weekdays
+divide the available width evenly and keep the small button's own corners.
+A colour chooser in a popover inherits the popover's padding. In a settings
+group it retains the normal row insets.
+
+Calendar navigation stays together on the desktop footer because Today and
+date movement act on the visible calendar. The calendar list keeps its
+secondary menu visible on touch, while focused and while open. Both controls
+use Skaera for activation and feedback.

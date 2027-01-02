@@ -553,7 +553,7 @@ impl Diary {
                 let making = self.making.as_ref();
                 let busy = making.is_some_and(|making| making.busy);
                 let online = making.is_some_and(|making| making.group == Group::ICloud);
-                let colours = self.colours("Colour".into(), style, window, cx, |_, _| {});
+                let colours = self.colours("Colour".into(), style, window, cx, false, |_, _| {});
                 let name = EntryRow::new("calendar-name", self.naming.clone())
                     .title("Name")
                     .disabled(busy)

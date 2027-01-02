@@ -12,7 +12,7 @@ use henday_core::{Custom, Unit};
 use skaera::widgets::calendar::Date;
 use skaera::widgets::icons::icon;
 use skaera::widgets::motion::{OpeningRows, Phase};
-use skaera::widgets::style::{radius, space, text};
+use skaera::widgets::style::{space, text};
 use skaera::widgets::{
     Adjustment, Button, ButtonSize, Calendar, Dialog, Entry, ResponseAppearance, SpinButton, Style,
     TimeWheel,
@@ -511,7 +511,7 @@ impl Diary {
     }
 
     fn offer(id: &'static str, words: &'static str, on: bool) -> Button {
-        let button = Button::new(id).size(ButtonSize::Small).corners(radius::COMPACT).label(words);
+        let button = Button::new(id).size(ButtonSize::Small).label(words);
         if on {
             button.chosen(true)
         } else {
@@ -528,9 +528,8 @@ impl Diary {
         style: &Style,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
-        button
+        button.compact_label()
             .build_with_ring(style, &self.ring, cx)
-            .px(px(space::M))
             .debug_selector(move || id.into())
 
     }
@@ -553,13 +552,13 @@ impl Diary {
         let button = Button::new(id)
             .size(ButtonSize::Small)
             .label(words)
+            .compact_label()
             .chevron(chevron)
             .when_some(opens.picks(), |button, which| {
                 button.chosen(self.picking == Some(which))
             })
             .on_click(Self::opening(opens, from.clone(), cx))
             .build_with_ring(style, &self.ring, cx)
-            .px(px(space::M))
             .debug_selector(move || id.into())
             .aria_label(says);
         noted(button, &from)
@@ -654,7 +653,6 @@ impl Diary {
             let id = SharedString::from(format!("on-{name}"));
             Button::new(id)
                 .size(ButtonSize::Small)
-                .corners(radius::COMPACT)
                 .when(on, Button::primary)
                 .chosen(on)
                 .label(&name[..1])
