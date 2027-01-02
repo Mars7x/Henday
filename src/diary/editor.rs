@@ -446,7 +446,7 @@ impl Diary {
                 }))
                 .build(style)
                 .size(px(LINE));
-            let on = self.ring.control(on, "no-end".into(), radius::BUTTON, cx);
+            let on = self.ring.control(on, "no-end".into(), radius::HIGHLIGHT, cx);
             let words = div().text_color(style.muted).child("Until");
             lines.push((
                 "until",
@@ -517,7 +517,7 @@ impl Diary {
     }
 
     fn offer(id: &'static str, words: &'static str, on: bool) -> Button {
-        let button = Button::new(id).size(ButtonSize::Small).pill().label(words);
+        let button = Button::new(id).size(ButtonSize::Small).corners(radius::COMPACT).label(words);
         if on {
             button.chosen(true)
         } else {
@@ -547,7 +547,7 @@ impl Diary {
                     .border_color(style.edge)
                     .text_color(style.muted)
             });
-        self.ring.control(button, id.into(), DAY / 2., cx)
+        self.ring.control(button, id.into(), radius::COMPACT, cx)
     }
 
     /// Something the event has, in a button that opens what it's chosen
@@ -577,7 +577,7 @@ impl Diary {
             .px(px(space::M))
             .debug_selector(move || id.into())
             .aria_label(says);
-        let button = self.ring.control(button, id.into(), radius::BUTTON, cx);
+        let button = self.ring.control(button, id.into(), radius::COMPACT, cx);
         noted(button, &from)
     }
 
@@ -670,7 +670,7 @@ impl Diary {
             let id = SharedString::from(format!("on-{name}"));
             let button = Button::new(id.clone())
                 .size(ButtonSize::Small)
-                .pill()
+                .corners(radius::COMPACT)
                 .when(on, Button::primary)
                 .chosen(on)
                 .label(&name[..1])
@@ -684,7 +684,7 @@ impl Diary {
                 .w(px(DAY))
                 .h(px(DAY))
                 .aria_label(name);
-            self.ring.control(button, id.into(), DAY / 2., cx)
+            self.ring.control(button, id.into(), radius::COMPACT, cx)
         });
         beside().gap(px(space::XS)).children(days)
     }

@@ -108,7 +108,7 @@ impl Diary {
             .on_click(move |_, window, cx| act(window, cx))
             .build(style)
             .flex_1();
-        self.ring.control(button, id.into(), radius::BUTTON, cx)
+        self.ring.control(button, id.into(), radius::COMPACT, cx)
     }
 
     fn details(&self, id: usize, style: &Style, cx: &Context<Self>) -> Vec<AnyElement> {

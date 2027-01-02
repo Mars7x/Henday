@@ -737,7 +737,7 @@ impl Diary {
                 .size(ButtonSize::Small)
                 .on_click(move |_, window, cx| act(window, cx))
                 .build(style);
-            self.ring.control(button, id.into(), radius::BUTTON, cx)
+            self.ring.control(button, id.into(), radius::COMPACT, cx)
         };
         let icloud = ActionRow::new("iCloud");
         let mut rows = PreferencesGroup::new();

@@ -139,7 +139,7 @@ impl Diary {
             };
             // Room for the longest of them, with its tick.
             let button = button.build(style).flex_1().px(px(space::S));
-            self.ring.control(button, name.into(), radius::BUTTON, cx)
+            self.ring.control(button, name.into(), radius::COMPACT, cx)
         });
         Some(div().flex().gap(px(space::S)).children(buttons))
     }
